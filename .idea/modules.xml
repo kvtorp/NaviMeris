@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/Ephemeris.iml" filepath="$PROJECT_DIR$/.idea/Ephemeris.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/NaviMeris.iml" filepath="$PROJECT_DIR$/.idea/NaviMeris.iml" />
     </modules>
   </component>
 </project>

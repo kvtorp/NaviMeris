@@ -1,0 +1,4 @@
+jplephem>=2.24
+numpy>=2.0
+pandas>=2.0
+skyfield>=1.55

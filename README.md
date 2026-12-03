@@ -1,0 +1,39 @@
+# NaviMeris
+
+The data pipeline of [NaviPuter](https://github.com/kvtorp/NaviPuter), a celestial navigation computer. It makes the
+four card files the device reads: the solar system's catalogue and ephemeris (Chebyshev series fitted to JPL's DE440,
+one per body and day), and the navigation stars' catalogue and yearly positions (from Hipparcos).
+
+NaviMeris decides nothing itself. The bodies, the stars, the kernel, the spans and the file layouts are all in
+[NaviFication](https://github.com/kvtorp/NaviFication), the definitions NaviPuter builds from too, included here as a
+git submodule. The writers and readers of the files are generated from those definitions, so the pipeline cannot
+write a layout the device does not read.
+
+## Running it
+
+    git clone --recurse-submodules https://github.com/kvtorp/NaviMeris.git
+    pip install -r requirements.txt
+    python navimeris.py flash
+
+One run makes all four files of one data set (`decisions/generation.toml` in NaviFication), into `output/<set>` in the
+project, or the folder given after the set's name. The source files are downloaded once into the NaviFication source cache, and
+used only when their size and SHA-256 are the ones recorded.
+
+Every run checks what it made, and fails if a check does: every file read back through the generated readers and
+packed again byte for byte, the contents against the decisions, and the series against the kernel at 17 points across
+every day. `python verify.py <set> [folder]` runs the checks alone.
+
+Alpha Centauri A follows its orbit around the A-B barycentre, by the model in NaviFication's
+`navification/models/alpha_centauri.py`, the one NaviPuter's test references use too.
+
+## Files
+
+| File | What |
+|---|---|
+| `navimeris.py` | makes one data set: the four files, then the checks |
+| `planets.py` | the solar system catalogue, and the ephemeris fitted to the kernel |
+| `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
+| `cardfiles.py` | writes a card file: header, then records, each in its place |
+| `verify.py` | the checks |
+| `generate_formats.py` | generates `generated/formats.py`, the writers and readers, from the definitions |
+| `licenses/README.md` | the packages and data NaviMeris uses, their licences, and acknowledgements |

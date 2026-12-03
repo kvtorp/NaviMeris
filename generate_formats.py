@@ -15,6 +15,7 @@ written only when its text changes. For each shared file it holds:
 - <format>_index(record, header): where the record belongs in its file, by the format's index rule
 - read_<format>(path): the header and every record of a file, each checked: checksum, file type, and that every
   record sits at its own index
+- LAYOUTS: each format's Layout, all of the above for one file together, for code that treats every file alike
 
 Only the Python standard library is used, and the loader of NaviFication.
 """
@@ -228,6 +229,24 @@ def _unpack_array(data, offset, dimensions, base):
         return tuple(_unpack_scalar(data, offset + i * size, base) for i in range(dimensions[0]))
 
     return tuple(_unpack_array(data, offset + i * size, dimensions[1:], base) for i in range(dimensions[0]))
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Everything about the format of one card file, for code that treats every file alike."""
+    name: str
+    file: str               # the file's name on the card
+    file_type: int
+    header: type            # the dataclasses of the header and of a record
+    record: type
+    pack_header: object     # pack_<format>_header, and the others below
+    pack_record: object
+    index: object
+    read: object
+
+    def new_header(self, **values):
+        """A header, its file type filled in."""
+        return self.header(file_type=self.file_type, **values)
 '''
 
 
@@ -267,6 +286,16 @@ def module_text(definitions):
         lines += part_code(file_format.name, "record", file_format.record, type_constant)
         lines += index_code(file_format)
         lines += reader_code(file_format)
+
+    lines += ["# ************** All formats", "", "LAYOUTS = {"]
+
+    for file_format in definitions.formats.values():
+        name = file_format.name
+        lines.append(f"    {name!r}: Layout({name!r}, {file_format.file_type.file!r}, "
+                     f"FILE_TYPE_{file_format.file_type.name}, {camel(name)}Header, {camel(name)}Record,")
+        lines.append(f"        pack_{name}_header, pack_{name}_record, {name}_index, read_{name}),")
+
+    lines.append("}")
 
     return "\n".join(lines).rstrip("\n") + "\n"
 

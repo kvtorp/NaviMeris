@@ -1,0 +1,39 @@
+# Licences and acknowledgements
+
+NaviMeris is built on the work of others. Nothing of theirs is copied into this repository: the Python packages are
+installed from `requirements.txt`, and the source data is downloaded into the NaviFication source cache. So there are
+no licence texts to ship here; this file says what is used, under which licence, and acknowledges the data the card
+files are made from.
+
+## Python packages
+
+| Package | What for | Licence |
+|---|---|---|
+| **jplephem** (Brandon Rhodes) | reading the JPL kernel: the segments, and positions at the sample times | MIT |
+| **Skyfield** (Brandon Rhodes) | the stars: the Hipparcos catalogue, the timescale, and positions seen from the solar system barycentre | MIT |
+| **NumPy** | the sample times and the checks of the series | BSD 3-clause |
+| **pandas** | the Hipparcos catalogue as a table, read by Skyfield | BSD 3-clause |
+
+The shared definitions, NaviFication, are a git submodule, and use the Python standard library only.
+
+## Data
+
+Made into the card files, which carry what the device needs of it:
+
+- **JPL Planetary and Lunar Ephemerides DE440**, from the Jet Propulsion Laboratory, California Institute of
+  Technology, for NASA. Park, R. S., Folkner, W. M., Williams, J. G., Boggs, D. H. (2021), "The JPL Planetary and
+  Lunar Ephemerides DE440 and DE441", The Astronomical Journal 161:105.
+- **The Hipparcos Catalogue**, European Space Agency (1997), The Hipparcos and Tycho Catalogues, ESA SP-1200,
+  through the CDS, Strasbourg (catalogue I/239).
+
+Which copy of each was used is recorded in NaviFication's `sources.toml`, by size and SHA-256.
+
+## Methods and values
+
+- Kervella, P., Mignard, F., Mérand, A., Thévenin, F. (2016), "Close stellar conjunctions of α Centauri A and B until
+  2050", Astronomy & Astrophysics 594, A107. The orbit of α Centauri B around A and the masses, for Rigil Kentaurus
+  (NaviFication, `navification/models/alpha_centauri.py`).
+- Kervella, P., Thévenin, F., Lovis, C. (2017), "Proxima's orbit around α Centauri", Astronomy & Astrophysics 598, L7.
+  The position, proper motion, parallax and radial velocity of the α Centauri A-B barycentre (the same model).
+- The Chebyshev series are fitted at the Chebyshev-Gauss-Lobatto points of each day, by a discrete cosine transform
+  of type I (`planets.py`), the standard construction of an interpolating Chebyshev series.

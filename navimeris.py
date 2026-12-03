@@ -1,0 +1,84 @@
+"""
+NaviMeris makes the card files of NaviPuter, the celestial navigation computer, from the NaviFication definitions:
+the solar system's catalogue and ephemeris, and the stars' catalogue and positions. It decides nothing itself. The
+bodies, the stars, the kernel and the spans are all in the definitions, the git submodule in NaviFication/.
+
+    python navimeris.py SET [FOLDER]
+
+SET is a data set of decisions/generation.toml, such as flash: one run makes all four files of that set. FOLDER
+defaults to output/SET in the project. The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache,
+downloaded the first time. The files are checked when made (verify.py), and the run fails if any check does.
+"""
+
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "NaviFication"))
+
+import generate_formats  # noqa: E402
+from navification.fetch import source_path  # noqa: E402
+from navification.load import DefinitionError, load  # noqa: E402
+
+# The source of the stars: the hip numbers of stars.toml are Hipparcos numbers
+STAR_SOURCE = "hipparcos"
+
+
+def make(definitions, data_set, folder, kernel):
+    """Writes the four card files of the data set into folder, one after the other."""
+    import cardfiles
+    import planets
+    import stars
+
+    first_day, days = planets.span(data_set)
+    files = [
+        (planets.CATALOGUE, lambda: planets.catalogue(definitions.bodies)),
+        (planets.EPHEMERIS, lambda: planets.ephemeris(definitions.bodies, kernel, first_day, days)),
+        (stars.CATALOGUE, lambda: stars.catalogue(definitions.stars)),
+        (stars.POSITIONS, lambda: stars.positions(definitions.stars, source_path(STAR_SOURCE, definitions),
+                                                  data_set.stars_start_year, data_set.stars_years)),
+    ]
+
+    for layout, contents in files:
+        started = time.monotonic()
+        path, count = cardfiles.write(folder, layout, *contents())
+        print(f"Made      {layout.file:18} {count:6} records, {os.path.getsize(path):8} bytes, "
+              f"{time.monotonic() - started:5.1f} s")
+
+
+def main(arguments):
+    from jplephem.spk import SPK
+
+    if len(arguments) not in (1, 2):
+        print(__doc__)
+        return 2
+
+    if not generate_formats.main():
+        return 1
+
+    import verify
+
+    try:
+        definitions = load(os.path.join(HERE, "NaviFication"))
+    except DefinitionError as error:
+        print(error)
+        return 1
+
+    data_set = next((s for s in definitions.data_sets if s.name == arguments[0]), None)
+
+    if data_set is None:
+        print(f"No data set {arguments[0]!r}; generation.toml has {', '.join(s.name for s in definitions.data_sets)}")
+        return 2
+
+    folder = arguments[1] if len(arguments) > 1 else os.path.join(HERE, "output", data_set.name)
+    os.makedirs(folder, exist_ok=True)
+    print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}")
+
+    with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
+        make(definitions, data_set, folder, kernel)
+        return 0 if verify.check(definitions, data_set, folder, kernel) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
