@@ -36,4 +36,12 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
 | `verify.py` | the checks |
 | `generate_formats.py` | generates `generated/formats.py`, the writers and readers, from the definitions |
+| `LICENSE` | the MIT licence, NaviMeris's own |
 | `licenses/README.md` | the packages and data NaviMeris uses, their licences, and acknowledgements |
+
+## Licence
+
+MIT, in `LICENSE`.
+
+Written with Claude, Anthropic's AI model. The author set the direction, the decisions and the principles, and
+reviewed the work; much of the code was written by Claude.

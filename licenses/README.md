@@ -1,6 +1,7 @@
 # Licences and acknowledgements
 
-NaviMeris is built on the work of others. Nothing of theirs is copied into this repository: the Python packages are
+NaviMeris itself is under the MIT licence, in `LICENSE` at the top of the repository. It is built on the work of
+others. Nothing of theirs is copied into this repository: the Python packages are
 installed from `requirements.txt`, and the source data is downloaded into the NaviFication source cache. So there are
 no licence texts to ship here; this file says what is used, under which licence, and acknowledges the data the card
 files are made from.
