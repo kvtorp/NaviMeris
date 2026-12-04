@@ -7,6 +7,7 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
    bodies with their names and use, and the spans of the data set.
 3. Accuracy: the Chebyshev series, with the coefficients as the device reads them, must follow the kernel within
    1e-7 of each body's distance, at 17 points across every day, the nodes and the points between them.
+4. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
 """
@@ -121,12 +122,46 @@ def check_accuracy(definitions, files, kernel):
     return problems
 
 
+def check_copies(layouts, folders):
+    """Every further copy read through the generated readers, and equal to the first, byte for byte."""
+    from generated.formats import FormatError
+
+    problems = []
+
+    for folder in folders[1:]:
+        problems_before = len(problems)
+
+        for layout in layouts.values():
+            path = os.path.join(folder, layout.file)
+
+            try:
+                layout.read(path)
+            except (FormatError, OSError) as error:
+                problems.append(f"{path}: {error}")
+                continue
+
+            with open(path, "rb") as copy, open(os.path.join(folders[0], layout.file), "rb") as first:
+                if copy.read() != first.read():
+                    problems.append(f"{path} differs from the first copy")
+
+        print(f"Copy      {folder}: {'as the first' if len(problems) == problems_before else 'DIFFERENT'}")
+
+    return problems
+
+
 def check(definitions, data_set, folder, kernel):
-    """Checks the card files of the data set in folder. True if all is well; every problem is printed."""
+    """
+    Checks the card files of the data set in folder: the first copy fully, the others against it. True if all is
+    well; every problem is printed.
+    """
+    from cardfiles import copy_folders
     from generated.formats import LAYOUTS, FormatError
 
+    folders = copy_folders(folder, data_set.copies)
+
     try:
-        files, problems = check_layout(LAYOUTS, folder)
+        files, problems = check_layout(LAYOUTS, folders[0])
+        problems += check_copies(LAYOUTS, folders)
     except (FormatError, OSError) as error:
         print(f"FAILED: {error}")
         return False

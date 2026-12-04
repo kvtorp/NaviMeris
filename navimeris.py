@@ -5,9 +5,10 @@ bodies, the stars, the kernel and the spans are all in the definitions, the git 
 
     python navimeris.py SET [FOLDER]
 
-SET is a data set of decisions/generation.toml, such as flash: one run makes all four files of that set. FOLDER
-defaults to output/SET in the project. The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache,
-downloaded the first time. The files are checked when made (verify.py), and the run fails if any check does.
+SET is a data set of decisions/generation.toml, such as flash: one run makes all four files of that set, in as many
+copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ... FOLDER defaults to output/SET in the project.
+The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache, downloaded the first time.
+The files are checked when made (verify.py), and the run fails if any check does.
 """
 
 import os
@@ -25,8 +26,12 @@ from navification.load import DefinitionError, load  # noqa: E402
 STAR_SOURCE = "hipparcos"
 
 
-def make(definitions, data_set, folder, kernel):
-    """Writes the four card files of the data set into folder, one after the other."""
+def copies(count):
+    return f"{count} {'copy' if count == 1 else 'copies'}"
+
+
+def make(definitions, data_set, folders, kernel):
+    """Writes the four card files of the data set into each of its copy folders, one file after the other."""
     import cardfiles
     import planets
     import stars
@@ -42,9 +47,9 @@ def make(definitions, data_set, folder, kernel):
 
     for layout, contents in files:
         started = time.monotonic()
-        path, count = cardfiles.write(folder, layout, *contents())
-        print(f"Made      {layout.file:18} {count:6} records, {os.path.getsize(path):8} bytes, "
-              f"{time.monotonic() - started:5.1f} s")
+        paths, count = cardfiles.write(folders, layout, *contents())
+        print(f"Made      {layout.file:18} {count:6} records, {os.path.getsize(paths[0]):8} bytes, "
+              f"{copies(len(paths))}, {time.monotonic() - started:5.1f} s")
 
 
 def main(arguments):
@@ -71,12 +76,22 @@ def main(arguments):
         print(f"No data set {arguments[0]!r}; generation.toml has {', '.join(s.name for s in definitions.data_sets)}")
         return 2
 
+    import cardfiles
+
     folder = arguments[1] if len(arguments) > 1 else os.path.join(HERE, "output", data_set.name)
-    os.makedirs(folder, exist_ok=True)
-    print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}")
+    folders = cardfiles.copy_folders(folder, data_set.copies)
+    print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}, "
+          f"{copies(data_set.copies)}")
+
+    for copy_folder in folders:
+        os.makedirs(copy_folder, exist_ok=True)
+
+    leftover = os.path.join(folder, str(data_set.copies + 1))
+    if os.path.isdir(leftover):
+        print(f"Note: {leftover} is not a copy of this set any more, the set has {copies(data_set.copies)}")
 
     with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
-        make(definitions, data_set, folder, kernel)
+        make(definitions, data_set, folders, kernel)
         return 0 if verify.check(definitions, data_set, folder, kernel) else 1
 
 

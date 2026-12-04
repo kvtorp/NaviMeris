@@ -3,12 +3,22 @@ Writing a card file: its header, then its records, packed by the writers generat
 
 The records must come in the order of their index, the place each one has in the file. A record out of place is an
 error in the pipeline, and nothing is written: the file is made under a temporary name and renamed only when complete.
+
+A data set has its copies (generation.toml), each in a numbered folder. Every record is packed once and written to
+every copy in the same pass. The copies are of the same set, so a record has the same place in each: nothing to
+rebase.
 """
 
 import os
+from contextlib import ExitStack
 from dataclasses import fields
 
 from generated.formats import FormatError
+
+
+def copy_folders(folder, copies):
+    """The numbered folders of a data set's copies, 1 to copies."""
+    return [os.path.join(folder, str(number)) for number in range(1, copies + 1)]
 
 
 def values(item, leave_out=()):
@@ -16,26 +26,34 @@ def values(item, leave_out=()):
     return {f.name: getattr(item, f.name) for f in fields(item) if f.name not in leave_out}
 
 
-def write(folder, layout, header, records):
-    """Writes one card file into folder. Returns its path and the number of records."""
-    path = os.path.join(folder, layout.file)
-    partial = path + ".part"
+def write(folders, layout, header, records):
+    """Writes one card file into each folder. Returns the paths and the number of records."""
+    paths = [os.path.join(folder, layout.file) for folder in folders]
+    partials = [path + ".part" for path in paths]
     count = 0
 
     try:
-        with open(partial, "wb") as out:
-            out.write(layout.pack_header(**values(header, leave_out=("file_type",))))
+        with ExitStack() as stack:
+            outs = [stack.enter_context(open(partial, "wb")) for partial in partials]
+            write_all(outs, layout.pack_header(**values(header, leave_out=("file_type",))))
 
             for position, record in enumerate(records):
                 if layout.index(record, header) != position:
                     raise FormatError(f"{layout.file}: record {position} belongs at {layout.index(record, header)}")
 
-                out.write(layout.pack_record(**values(record)))
+                write_all(outs, layout.pack_record(**values(record)))
                 count = position + 1
 
-        os.replace(partial, path)
+        for partial, path in zip(partials, paths):
+            os.replace(partial, path)
     finally:
-        if os.path.exists(partial):
-            os.remove(partial)
+        for partial in partials:
+            if os.path.exists(partial):
+                os.remove(partial)
 
-    return path, count
+    return paths, count
+
+
+def write_all(outs, data):
+    for out in outs:
+        out.write(data)
