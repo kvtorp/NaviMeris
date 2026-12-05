@@ -13,8 +13,10 @@ written only when its text changes. For each shared file it holds:
   definitions breaks every call until it is brought into line. A value that does not fit its field raises.
 - unpack_<format>_header(data) and unpack_<format>_record(data): a frozen dataclass, after the checksum is verified
 - <format>_index(record, header): where the record belongs in its file, by the format's index rule
+- <format>_out_of_bounds(record, header): the key field beyond its bound (NaviFication's index bounds), '' if none.
+  Body 1, day 400 has the index of body 2, day 35 in a file of 365 days; the bound tells them apart
 - read_<format>(path): the header and every record of a file, each checked: checksum, file type, and that every
-  record sits at its own index
+  record sits at its own index, its key fields within their bounds
 - LAYOUTS: each format's Layout, all of the above for one file together, for code that treats every file alike
 
 Only the Python standard library is used, and the loader of NaviFication.
@@ -94,27 +96,33 @@ def part_code(format_name, part_name, part, type_constant):
     return lines
 
 
+def operand_code(operand):
+    if operand.kind == "number":
+        return str(operand.value)
+
+    if operand.kind == "header":
+        return f"header.{operand.name}"
+
+    return f"record.{operand.name}"
+
+
 def index_code(file_format):
-    terms = []
-
-    for term in file_format.index.terms:
-        factors = []
-
-        for operand in term:
-            if operand.kind == "number":
-                factors.append(str(operand.value))
-            elif operand.kind == "header":
-                factors.append(f"header.{operand.name}")
-            else:
-                factors.append(f"record.{operand.name}")
-
-        terms.append(" * ".join(factors))
-
+    rule = file_format.index
+    terms = [" * ".join(operand_code(o) for o in term) for term in rule.terms]
     name = file_format.name
-    return [f"def {name}_index(record: {camel(name)}Record, header: {camel(name)}Header) -> int:",
-            f"    \"\"\"{file_format.index.text}\"\"\"",
-            f"    return {' + '.join(terms)}",
-            "", ""]
+    lines = [f"def {name}_index(record: {camel(name)}Record, header: {camel(name)}Header) -> int:",
+             f"    \"\"\"{rule.text}\"\"\"",
+             f"    return {' + '.join(terms)}",
+             "", "",
+             f"def {name}_out_of_bounds(record: {camel(name)}Record, header: {camel(name)}Header) -> str:",
+             "    \"\"\"The first key field beyond its bound, which the index alone does not show; '' if none.\"\"\""]
+
+    for bound in rule.bounds:
+        below = " * ".join(operand_code(o) for o in bound.below)
+        lines += [f"    if record.{bound.field} >= {below}:",
+                  f"        return \"{bound.field}\""]
+
+    return lines + ["    return \"\"", "", ""]
 
 
 def reader_code(file_format):
@@ -146,6 +154,11 @@ def reader_code(file_format):
             f"        if {name}_index(record, header) != position:",
             f"            raise FormatError(f\"{{path}}: record {{position}} says it belongs at "
             f"{{{name}_index(record, header)}}\")",
+            "",
+            f"        beyond = {name}_out_of_bounds(record, header)",
+            "",
+            "        if beyond:",
+            "            raise FormatError(f\"{path}: record {position} has its {beyond} beyond its bound\")",
             "",
             "        records.append(record)",
             "",
@@ -242,6 +255,7 @@ class Layout:
     pack_header: object     # pack_<format>_header, and the others below
     pack_record: object
     index: object
+    out_of_bounds: object
     read: object
 
     def new_header(self, **values):
@@ -293,7 +307,8 @@ def module_text(definitions):
         name = file_format.name
         lines.append(f"    {name!r}: Layout({name!r}, {file_format.file_type.file!r}, "
                      f"FILE_TYPE_{file_format.file_type.name}, {camel(name)}Header, {camel(name)}Record,")
-        lines.append(f"        pack_{name}_header, pack_{name}_record, {name}_index, read_{name}),")
+        lines.append(f"        pack_{name}_header, pack_{name}_record, {name}_index, {name}_out_of_bounds,")
+        lines.append(f"        read_{name}),")
 
     lines.append("}")
 

@@ -6,8 +6,12 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
 2. Decisions: what the files hold must be what the definitions decide: the stars and their order, the solar system
    bodies with their names and use, and the spans of the data set.
 3. Accuracy: the Chebyshev series, with the coefficients as the device reads them, must follow the kernel within
-   1e-7 of each body's distance, at 17 points across every day, the nodes and the points between them.
-4. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first.
+   checks.series_accuracy (generation.toml) of each body's distance, at 17 points across every day, the nodes and the
+   points between them.
+4. Joins: where one day's series ends and the next day's begins, the two must meet within twice that; and each star's
+   yearly directions must be smooth, their fourth difference within checks.star_smoothness. A record that is sound and
+   at its own index but holds another day or year breaks them, and so does a fault of the making.
+5. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
 """
@@ -25,8 +29,10 @@ import generate_formats  # noqa: E402
 from navification.fetch import source_path  # noqa: E402
 from navification.load import load  # noqa: E402
 
-# The largest error of the solar system's series, as a part of the body's distance from the segment's centre
-MOST_RELATIVE_ERROR = 1e-7
+ARCSECONDS = 180 / np.pi * 3600
+
+# The fourth difference: five years of a star, the middle one weighted most
+FOURTH_DIFFERENCE = (1, -4, 6, -4, 1)
 
 # Where in each day the series is compared with the kernel: from noon to noon, on [-1, 1], nodes and between them
 POINTS = np.linspace(-1.0, 1.0, 17)
@@ -115,9 +121,50 @@ def check_accuracy(definitions, files, kernel):
         print(f"Accuracy  {body.name:8} at most {relative[worst]:.1e} of its distance, {error[worst]:.3f} km "
               f"(day {days[worst[0]]})")
 
-        if relative[worst] > MOST_RELATIVE_ERROR:
+        if relative[worst] > definitions.checks.series_accuracy:
             problems.append(f"{body.name}: the series is off by {relative[worst]:.1e} of its distance on day "
-                            f"{days[worst[0]]}, more than {MOST_RELATIVE_ERROR:.0e}")
+                            f"{days[worst[0]]}, more than {definitions.checks.series_accuracy:.0e}")
+
+    return problems
+
+
+def day_ends(coefficients):
+    """The positions where each day's series begins and ends, t = -1 and t = +1: days x axis."""
+    signs = (-1.0) ** np.arange(coefficients.shape[-1])
+    return (coefficients * signs).sum(axis=-1), coefficients.sum(axis=-1)
+
+
+def check_joins(checks, files, bodies):
+    """Every day's series begins where the day before ends, and every star's years are smooth."""
+    problems = []
+    header, records = files["solar_ephemeris"]
+    most = 2 * checks.series_accuracy
+
+    for body in bodies:
+        coefficients = np.array([r.coefficient for r in records if r.body_index == body.number])
+        begins, ends = day_ends(coefficients)
+        gap = np.linalg.norm(begins[1:] - ends[:-1], axis=1) / np.linalg.norm(ends[:-1], axis=1)
+        worst = int(np.argmax(gap))
+
+        print(f"Joins     {body.name:8} days meet within {gap[worst]:.1e} of its distance (day {worst + 1})")
+
+        if gap[worst] > most:
+            problems.append(f"{body.name}: day {worst + 1} begins {gap[worst]:.1e} of its distance from where day "
+                            f"{worst} ends, more than {most:.0e}")
+
+    header, records = files["star_positions"]
+    directions = np.array([(r.x, r.y, r.z) for r in records]).reshape(header.num_stars, header.num_years, 3)
+    width = len(FOURTH_DIFFERENCE)
+    fourth = sum(w * directions[:, n:header.num_years - width + 1 + n] for n, w in enumerate(FOURTH_DIFFERENCE))
+    roughness = np.linalg.norm(fourth, axis=2) * ARCSECONDS
+    star, first = np.unravel_index(np.argmax(roughness), roughness.shape)
+
+    print(f"Joins     stars    fourth difference at most {roughness[star, first]:.3f}\" "
+          f"(star {star}, years {first} to {first + width - 1})")
+
+    if roughness[star, first] > checks.star_smoothness:
+        problems.append(f"Star {star}: years {first} to {first + width - 1} are not smooth, fourth difference "
+                        f"{roughness[star, first]:.3f}\", more than {checks.star_smoothness}\"")
 
     return problems
 
@@ -168,6 +215,7 @@ def check(definitions, data_set, folder, kernel):
 
     problems += check_decisions(definitions, data_set, files)
     problems += check_accuracy(definitions, files, kernel)
+    problems += check_joins(definitions.checks, files, definitions.bodies)
 
     for problem in problems:
         print(f"FAILED: {problem}")

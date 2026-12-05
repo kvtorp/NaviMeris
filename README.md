@@ -22,8 +22,10 @@ source files are downloaded once into the NaviFication source cache, and used on
 ones recorded.
 
 Every run checks what it made, and fails if a check does: every file read back through the generated readers and
-packed again byte for byte, the contents against the decisions, and the series against the kernel at 17 points across
-every day. `python verify.py <set> [folder]` runs the checks alone.
+packed again byte for byte, every record at its index with its key fields within their bounds, the contents against
+the decisions, the series against the kernel at 17 points across every day, and the joins: each day's series begins
+where the day before ends, and each star's years are smooth. `python verify.py <set> [folder]` runs the checks alone.
+`python -m unittest discover tests` plants records in the wrong place, in memory, and sees the checks find them.
 
 Alpha Centauri A follows its orbit around the A-B barycentre, by the model in NaviFication's
 `navification/models/alpha_centauri.py`, the one NaviPuter's test references use too.
@@ -37,6 +39,7 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 | `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
 | `verify.py` | the checks |
+| `tests/` | the checks tried on faults planted in a set as made |
 | `generate_formats.py` | generates `generated/formats.py`, the writers and readers, from the definitions |
 | `LICENSE` | the MIT licence, NaviMeris's own |
 | `licenses/README.md` | the packages and data NaviMeris uses, their licences, and acknowledgements |

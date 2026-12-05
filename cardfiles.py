@@ -41,6 +41,11 @@ def write(folders, layout, header, records):
                 if layout.index(record, header) != position:
                     raise FormatError(f"{layout.file}: record {position} belongs at {layout.index(record, header)}")
 
+                beyond = layout.out_of_bounds(record, header)
+
+                if beyond:
+                    raise FormatError(f"{layout.file}: record {position} has its {beyond} beyond its bound")
+
                 write_all(outs, layout.pack_record(**values(record)))
                 count = position + 1
 
