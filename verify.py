@@ -11,7 +11,8 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
 4. Joins: where one day's series ends and the next day's begins, the two must meet within twice that; and each star's
    yearly directions must be smooth, their fourth difference within checks.star_smoothness. A record that is sound and
    at its own index but holds another day or year breaks them, and so does a fault of the making.
-5. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first.
+5. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first;
+   every header copy (FOLDER/headers/1 ...) the header of the first, byte for byte, and nothing more.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
 """
@@ -196,12 +197,38 @@ def check_copies(layouts, folders):
     return problems
 
 
+def check_header_copies(layouts, files, folders):
+    """Every header copy holds the header of the first copy, byte for byte, and nothing more."""
+    from cardfiles import values
+
+    problems = []
+
+    for folder in folders:
+        problems_before = len(problems)
+
+        for name, layout in layouts.items():
+            path = os.path.join(folder, layout.file)
+            expected = layout.pack_header(**values(files[name][0], ("file_type",)))
+
+            if not os.path.isfile(path):
+                problems.append(f"{path} is missing")
+                continue
+
+            with open(path, "rb") as f:
+                if f.read() != expected:
+                    problems.append(f"{path} is not the header of the first copy")
+
+        print(f"Headers   {folder}: {'as the first copy' if len(problems) == problems_before else 'DIFFERENT'}")
+
+    return problems
+
+
 def check(definitions, data_set, folder, kernel):
     """
     Checks the card files of the data set in folder: the first copy fully, the others against it. True if all is
     well; every problem is printed.
     """
-    from cardfiles import copy_folders
+    from cardfiles import copy_folders, header_folders
     from generated.formats import LAYOUTS, FormatError
 
     folders = copy_folders(folder, data_set.copies)
@@ -209,6 +236,7 @@ def check(definitions, data_set, folder, kernel):
     try:
         files, problems = check_layout(LAYOUTS, folders[0])
         problems += check_copies(LAYOUTS, folders)
+        problems += check_header_copies(LAYOUTS, files, header_folders(folder, data_set.header_copies))
     except (FormatError, OSError) as error:
         print(f"FAILED: {error}")
         return False

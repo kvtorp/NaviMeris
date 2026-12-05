@@ -6,7 +6,8 @@ error in the pipeline, and nothing is written: the file is made under a temporar
 
 A data set has its copies (generation.toml), each in a numbered folder. Every record is packed once and written to
 every copy in the same pass. The copies are of the same set, so a record has the same place in each: nothing to
-rebase.
+rebase. A set may also have header copies, headers/1, headers/2 ...: each card file's header alone, the span it
+holds, for a copy whose header is damaged.
 """
 
 import os
@@ -19,6 +20,11 @@ from generated.formats import FormatError
 def copy_folders(folder, copies):
     """The numbered folders of a data set's copies, 1 to copies."""
     return [os.path.join(folder, str(number)) for number in range(1, copies + 1)]
+
+
+def header_folders(folder, count):
+    """The numbered folders of a data set's header copies, headers/1 to headers/count."""
+    return [os.path.join(folder, "headers", str(number)) for number in range(1, count + 1)]
 
 
 def values(item, leave_out=()):
@@ -57,6 +63,20 @@ def write(folders, layout, header, records):
                 os.remove(partial)
 
     return paths, count
+
+
+def write_header(folders, layout, header):
+    """Writes the header alone of a card file into each folder, under the card file's name. Returns the paths."""
+    data = layout.pack_header(**values(header, leave_out=("file_type",)))
+    paths = [os.path.join(folder, layout.file) for folder in folders]
+
+    for path in paths:
+        with open(path + ".part", "wb") as out:
+            out.write(data)
+
+        os.replace(path + ".part", path)
+
+    return paths
 
 
 def write_all(outs, data):

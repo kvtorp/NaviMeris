@@ -6,7 +6,8 @@ bodies, the stars, the kernel and the spans are all in the definitions, the git 
     python navimeris.py SET [FOLDER]
 
 SET is a data set of decisions/generation.toml, such as flash: one run makes all four files of that set, in as many
-copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ... FOLDER defaults to output/SET in the project.
+copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ..., and the headers alone in as many header
+copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the project.
 The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache, downloaded the first time.
 The files are checked when made (verify.py), and the run fails if any check does.
 """
@@ -30,8 +31,11 @@ def copies(count):
     return f"{count} {'copy' if count == 1 else 'copies'}"
 
 
-def make(definitions, data_set, folders, kernel):
-    """Writes the four card files of the data set into each of its copy folders, one file after the other."""
+def make(definitions, data_set, folders, header_folders, kernel):
+    """
+    Writes the four card files of the data set into each of its copy folders, one file after the other, and the
+    header of each into each header folder.
+    """
     import cardfiles
     import planets
     import stars
@@ -47,7 +51,9 @@ def make(definitions, data_set, folders, kernel):
 
     for layout, contents in files:
         started = time.monotonic()
-        paths, count = cardfiles.write(folders, layout, *contents())
+        header, records = contents()
+        paths, count = cardfiles.write(folders, layout, header, records)
+        cardfiles.write_header(header_folders, layout, header)
         print(f"Made      {layout.file:18} {count:6} records, {os.path.getsize(paths[0]):8} bytes, "
               f"{copies(len(paths))}, {time.monotonic() - started:5.1f} s")
 
@@ -80,10 +86,11 @@ def main(arguments):
 
     folder = arguments[1] if len(arguments) > 1 else os.path.join(HERE, "output", data_set.name)
     folders = cardfiles.copy_folders(folder, data_set.copies)
+    header_folders = cardfiles.header_folders(folder, data_set.header_copies)
     print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}, "
-          f"{copies(data_set.copies)}")
+          f"{copies(data_set.copies)}, {data_set.header_copies} of the headers alone")
 
-    for copy_folder in folders:
+    for copy_folder in folders + header_folders:
         os.makedirs(copy_folder, exist_ok=True)
 
     leftover = os.path.join(folder, str(data_set.copies + 1))
@@ -91,7 +98,7 @@ def main(arguments):
         print(f"Note: {leftover} is not a copy of this set any more, the set has {copies(data_set.copies)}")
 
     with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
-        make(definitions, data_set, folders, kernel)
+        make(definitions, data_set, folders, header_folders, kernel)
         return 0 if verify.check(definitions, data_set, folder, kernel) else 1
 
 

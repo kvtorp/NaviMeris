@@ -17,7 +17,9 @@ write a layout the device does not read.
 
 One run makes all four files of one data set (`decisions/generation.toml` in NaviFication), into `output/<set>` in the
 project, or the folder given after the set's name. A set is made in as many copies as it decides, each in a numbered
-folder: `output/sd/1`, `output/sd/2` ... NaviPuter keeps the copies on the card, and repairs one from another. The
+folder: `output/sd/1`, `output/sd/2` ... NaviPuter keeps the copies on the card, and repairs one from another. A set
+may also have header copies, each card file's header alone, in `output/<set>/headers/1` ...: the flash set has one,
+for a damaged header with the card gone, as the header holds the span the records count from. The
 source files are downloaded once into the NaviFication source cache, and used only when their size and SHA-256 are the
 ones recorded.
 
