@@ -86,6 +86,9 @@ def check_decisions(definitions, data_set, files):
     decided = (len(definitions.stars), data_set.stars_start_year, data_set.stars_years)
     if (header.num_stars, header.start_year, header.num_years) != decided:
         problems.append(f"star positions: {header} is not {decided[0]} stars from {decided[1]} for {decided[2]} years")
+    if len(records) != header.num_stars * header.num_years:
+        problems.append(f"star positions: {len(records)} records, the header's {header.num_stars} stars for "
+                        f"{header.num_years} years make {header.num_stars * header.num_years}")
 
     header, records = files["solar_ephemeris"]
     first_day, days = span(data_set)
@@ -94,6 +97,9 @@ def check_decisions(definitions, data_set, files):
                         f"{data_set.name} set {first_day} for {days}")
     if sorted({r.body_index for r in records}) != [b.number for b in definitions.bodies]:
         problems.append("solar ephemeris: the bodies are not those of bodies.toml")
+    if len(records) != len(definitions.bodies) * header.num_days:
+        problems.append(f"solar ephemeris: {len(records)} records, {len(definitions.bodies)} bodies for the header's "
+                        f"{header.num_days} days make {len(definitions.bodies) * header.num_days}")
 
     print(f"Decisions {len(definitions.stars)} stars, {len(definitions.bodies)} bodies, the {data_set.name} set: "
           f"{'as decided' if not problems else 'DIFFERENT'}")
@@ -136,13 +142,21 @@ def day_ends(coefficients):
 
 
 def check_joins(checks, files, bodies):
-    """Every day's series begins where the day before ends, and every star's years are smooth."""
+    """
+    Every day's series begins where the day before ends, and every star's years are smooth. A span too short to have
+    a join, one day or fewer than five years, has nothing to check. The record counts must be right (check_decisions).
+    """
     problems = []
     header, records = files["solar_ephemeris"]
     most = 2 * checks.series_accuracy
 
     for body in bodies:
         coefficients = np.array([r.coefficient for r in records if r.body_index == body.number])
+
+        if len(coefficients) < 2:
+            print(f"Joins     {body.name:8} one day, no join to check")
+            continue
+
         begins, ends = day_ends(coefficients)
         gap = np.linalg.norm(begins[1:] - ends[:-1], axis=1) / np.linalg.norm(ends[:-1], axis=1)
         worst = int(np.argmax(gap))
@@ -154,6 +168,11 @@ def check_joins(checks, files, bodies):
                             f"{worst} ends, more than {most:.0e}")
 
     header, records = files["star_positions"]
+
+    if header.num_years < len(FOURTH_DIFFERENCE):
+        print(f"Joins     stars    {header.num_years} years, fewer than {len(FOURTH_DIFFERENCE)}: nothing to check")
+        return problems
+
     directions = np.array([(r.x, r.y, r.z) for r in records]).reshape(header.num_stars, header.num_years, 3)
     width = len(FOURTH_DIFFERENCE)
     fourth = sum(w * directions[:, n:header.num_years - width + 1 + n] for n, w in enumerate(FOURTH_DIFFERENCE))
@@ -241,9 +260,13 @@ def check(definitions, data_set, folder, kernel):
         print(f"FAILED: {error}")
         return False
 
-    problems += check_decisions(definitions, data_set, files)
-    problems += check_accuracy(definitions, files, kernel)
-    problems += check_joins(definitions.checks, files, definitions.bodies)
+    decided = check_decisions(definitions, data_set, files)
+    problems += decided
+
+    # The series and the joins are read by the counts of the header: with records missing they cannot be checked
+    if not decided:
+        problems += check_accuracy(definitions, files, kernel)
+        problems += check_joins(definitions.checks, files, definitions.bodies)
 
     for problem in problems:
         print(f"FAILED: {problem}")

@@ -13,6 +13,11 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "NaviFication"))
 
+import generate_formats  # noqa: E402
+
+# The readers and writers made again from the definitions as they stand, before they are imported
+generate_formats.main()
+
 from generated.formats import LAYOUTS  # noqa: E402
 from navification.load import load  # noqa: E402
 import verify  # noqa: E402
@@ -53,7 +58,8 @@ class Joins(unittest.TestCase):
 
         problems = self.joins(self.with_records("solar_ephemeris", records))
         self.assertEqual(len(problems), 1)
-        self.assertIn("Moon: day 10", problems[0])
+        # The day that holds another's series breaks its join with the day before, or with the day after
+        self.assertRegex(problems[0], r"^Moon: day 10[01] ")
 
     def star_moved(self, star, year):
         header, records = self.files["star_positions"]
@@ -82,6 +88,31 @@ class Joins(unittest.TestCase):
         self.assertEqual(layout.index(stray, header), place)
         self.assertEqual(layout.out_of_bounds(stray, header), "day_offset")
         self.assertEqual(layout.out_of_bounds(records[place], header), "")
+
+
+    def test_record_missing(self):
+        # The last day of the last body missing: every record left is sound and at its index, only the count tells
+        flash = next(s for s in self.definitions.data_sets if s.name == "flash")
+        files = {name: LAYOUTS[name].read(os.path.join(FLASH_SET, LAYOUTS[name].file)) for name in LAYOUTS}
+        header, records = files["solar_ephemeris"]
+        files["solar_ephemeris"] = (header, records[:-1])
+
+        problems = verify.check_decisions(self.definitions, flash, files)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("solar ephemeris: ", problems[0])
+        self.assertIn(" records, ", problems[0])
+
+    def test_spans_too_short_for_joins(self):
+        # One day of each body, three years of each star: no join to check, and no error
+        header, records = self.files["solar_ephemeris"]
+        days = [r for r in records if r.day_offset == 0]
+        stars_header, stars = self.files["star_positions"]
+        short_header = dataclasses.replace(stars_header, num_years=3)
+        short_stars = [r for r in stars if r.year_index < 3]
+
+        files = {"solar_ephemeris": (dataclasses.replace(header, num_days=1), days),
+                 "star_positions": (short_header, short_stars)}
+        self.assertEqual(self.joins(files), [])
 
 
 if __name__ == "__main__":

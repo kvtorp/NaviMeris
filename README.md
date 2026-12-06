@@ -23,9 +23,11 @@ for a damaged header with the card gone, as the header holds the span the record
 source files are downloaded once into the NaviFication source cache, and used only when their size and SHA-256 are the
 ones recorded.
 
-Every run checks what it made, and fails if a check does: every file read back through the generated readers and
-packed again byte for byte, every record at its index with its key fields within their bounds, the contents against
-the decisions, the series against the kernel at 17 points across every day, and the joins: each day's series begins
+Every run starts by removing the card files an earlier run left in the folder, and checks what it made. If a check
+fails, or the run stops on an error, the files it made are removed too, so only a set that checks out is ever left
+for the card or the flash upload. The checks: every file read back through the generated readers and
+packed again byte for byte, every record at its index with its key fields within their bounds, the record counts
+against the headers, the contents against the decisions, the series against the kernel at 17 points across every day, and the joins: each day's series begins
 where the day before ends, and each star's years are smooth. `python verify.py <set> [folder]` runs the checks alone.
 `python -m unittest discover tests` plants records in the wrong place, in memory, and sees the checks find them.
 

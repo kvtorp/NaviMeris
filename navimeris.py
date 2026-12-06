@@ -9,7 +9,9 @@ SET is a data set of decisions/generation.toml, such as flash: one run makes all
 copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ..., and the headers alone in as many header
 copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the project.
 The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache, downloaded the first time.
-The files are checked when made (verify.py), and the run fails if any check does.
+Every run starts by cleaning away the card files of an earlier one in FOLDER (cardfiles.clean). The files are checked
+when made (verify.py); if any check fails, or the run stops on an error, the files are cleaned away too, so that only
+a set that checks out is ever left in FOLDER.
 """
 
 import os
@@ -90,16 +92,26 @@ def main(arguments):
     print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}, "
           f"{copies(data_set.copies)}, {data_set.header_copies} of the headers alone")
 
+    from generated.formats import LAYOUTS
+
+    removed = cardfiles.clean(folder, LAYOUTS)
+    print(f"Clean     {removed} files of an earlier run removed")
+
     for copy_folder in folders + header_folders:
         os.makedirs(copy_folder, exist_ok=True)
 
-    leftover = os.path.join(folder, str(data_set.copies + 1))
-    if os.path.isdir(leftover):
-        print(f"Note: {leftover} is not a copy of this set any more, the set has {copies(data_set.copies)}")
+    verified = False
 
-    with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
-        make(definitions, data_set, folders, header_folders, kernel)
-        return 0 if verify.check(definitions, data_set, folder, kernel) else 1
+    try:
+        with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
+            make(definitions, data_set, folders, header_folders, kernel)
+            verified = verify.check(definitions, data_set, folder, kernel)
+    finally:
+        if not verified:
+            removed = cardfiles.clean(folder, LAYOUTS)
+            print(f"Clean     the set does not check out: its {removed} files removed")
+
+    return 0 if verified else 1
 
 
 if __name__ == "__main__":
