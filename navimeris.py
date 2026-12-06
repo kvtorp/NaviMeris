@@ -92,9 +92,9 @@ def main(arguments):
     print(f"NaviFication {definitions.revision or '(no commit)'}: the {data_set.name} set into {folder}, "
           f"{copies(data_set.copies)}, {data_set.header_copies} of the headers alone")
 
-    from generated.formats import LAYOUTS
+    from generated.formats import DATA_LAYOUTS
 
-    removed = cardfiles.clean(folder, LAYOUTS)
+    removed = cardfiles.clean(folder, DATA_LAYOUTS)
     print(f"Clean     {removed} files of an earlier run removed")
 
     for copy_folder in folders + header_folders:
@@ -108,7 +108,7 @@ def main(arguments):
             verified = verify.check(definitions, data_set, folder, kernel)
     finally:
         if not verified:
-            removed = cardfiles.clean(folder, LAYOUTS)
+            removed = cardfiles.clean(folder, DATA_LAYOUTS)
             print(f"Clean     the set does not check out: its {removed} files removed")
 
     return 0 if verified else 1

@@ -18,7 +18,7 @@ import generate_formats  # noqa: E402
 # The readers and writers made again from the definitions as they stand, before they are imported
 generate_formats.main()
 
-from generated.formats import LAYOUTS  # noqa: E402
+from generated.formats import DATA_LAYOUTS, LAYOUTS  # noqa: E402
 from navification.load import load  # noqa: E402
 import verify  # noqa: E402
 
@@ -35,7 +35,7 @@ class Joins(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.definitions = load(os.path.join(HERE, "NaviFication"))
-        cls.files = {name: LAYOUTS[name].read(os.path.join(FLASH_SET, LAYOUTS[name].file))
+        cls.files = {name: DATA_LAYOUTS[name].read(os.path.join(FLASH_SET, DATA_LAYOUTS[name].file))
                      for name in ("solar_ephemeris", "star_positions")}
 
     def joins(self, files):
@@ -93,7 +93,8 @@ class Joins(unittest.TestCase):
     def test_record_missing(self):
         # The last day of the last body missing: every record left is sound and at its index, only the count tells
         flash = next(s for s in self.definitions.data_sets if s.name == "flash")
-        files = {name: LAYOUTS[name].read(os.path.join(FLASH_SET, LAYOUTS[name].file)) for name in LAYOUTS}
+        files = {name: DATA_LAYOUTS[name].read(os.path.join(FLASH_SET, DATA_LAYOUTS[name].file))
+                 for name in DATA_LAYOUTS}
         header, records = files["solar_ephemeris"]
         files["solar_ephemeris"] = (header, records[:-1])
 

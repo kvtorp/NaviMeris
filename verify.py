@@ -248,14 +248,14 @@ def check(definitions, data_set, folder, kernel):
     well; every problem is printed.
     """
     from cardfiles import copy_folders, header_folders
-    from generated.formats import LAYOUTS, FormatError
+    from generated.formats import DATA_LAYOUTS, FormatError
 
     folders = copy_folders(folder, data_set.copies)
 
     try:
-        files, problems = check_layout(LAYOUTS, folders[0])
-        problems += check_copies(LAYOUTS, folders)
-        problems += check_header_copies(LAYOUTS, files, header_folders(folder, data_set.header_copies))
+        files, problems = check_layout(DATA_LAYOUTS, folders[0])
+        problems += check_copies(DATA_LAYOUTS, folders)
+        problems += check_header_copies(DATA_LAYOUTS, files, header_folders(folder, data_set.header_copies))
     except (FormatError, OSError) as error:
         print(f"FAILED: {error}")
         return False

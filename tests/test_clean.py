@@ -16,7 +16,7 @@ import generate_formats  # noqa: E402
 
 generate_formats.main()
 
-from generated.formats import LAYOUTS  # noqa: E402
+from generated.formats import DATA_LAYOUTS  # noqa: E402
 import cardfiles  # noqa: E402
 
 
@@ -31,7 +31,7 @@ class Clean(unittest.TestCase):
 
     def test_clean(self):
         with tempfile.TemporaryDirectory() as folder:
-            names = [layout.file for layout in LAYOUTS.values()]
+            names = [layout.file for layout in DATA_LAYOUTS.values()]
 
             # Three copies and two header copies of an earlier run, a part file, and things not made by a run
             for copy in ("1", "2", "3"):
@@ -47,7 +47,7 @@ class Clean(unittest.TestCase):
             touch(os.path.join(folder, "other", names[0]))
             touch(os.path.join(folder, names[0]))
 
-            removed = cardfiles.clean(folder, LAYOUTS)
+            removed = cardfiles.clean(folder, DATA_LAYOUTS)
 
             self.assertEqual(removed, 5 * len(names) + 1)
             self.assertEqual(sorted(os.listdir(folder)), sorted(["1", "other", names[0]]))
@@ -56,7 +56,7 @@ class Clean(unittest.TestCase):
 
     def test_clean_no_folder(self):
         with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(cardfiles.clean(os.path.join(folder, "none"), LAYOUTS), 0)
+            self.assertEqual(cardfiles.clean(os.path.join(folder, "none"), DATA_LAYOUTS), 0)
 
 
 if __name__ == "__main__":
