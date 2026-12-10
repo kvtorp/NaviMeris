@@ -74,6 +74,24 @@ class Eclipses(unittest.TestCase):
             for days in apart:
                 self.assertEqual(days > 0, event.reappears)
 
+    def test_maps(self):
+        # Bits from the left: far east to far west, Jupiter between the fourth and the fifth
+        edges = DEFINITIONS.eclipses.map_edges
+
+        def drawn(**east):
+            return sum(eclipses.map_places(east, edges).values())
+
+        self.assertEqual(drawn(io=-2.0, europa=5.0, ganymede=-12.0, callisto=20.0), 0b10101010)
+        # All on one side, however close: in their order, each in a place of its own
+        self.assertEqual(drawn(io=-1.0, europa=-2.0, ganymede=-3.0, callisto=-3.5), 0b00001111)
+        self.assertEqual(drawn(io=26.0, europa=25.0, ganymede=24.0, callisto=23.0), 0b11110000)
+        self.assertEqual(drawn(io=2.0, europa=3.0, callisto=26.0), 0b10110000)
+
+    def test_maps_show_the_one(self):
+        for event in self.decided:
+            lit, dark = (event.after, event.before) if event.reappears else (event.before, event.after)
+            self.assertEqual((lit & dark, bin(lit ^ dark).count("1")), (dark, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

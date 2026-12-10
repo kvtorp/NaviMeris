@@ -12,7 +12,8 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
    yearly directions must be smooth, their fourth difference within checks.star_smoothness. A record that is sound and
    at its own index but holds another day or year breaks them, and so does a fault of the making.
 5. Eclipses: a second before each the moon has more light than decided (decisions/eclipses.toml) and a second after it
-   less, or the other way about when it comes back: every record is the moment it says, of the moon it says.
+   less, or the other way about when it comes back: every record is the moment it says, of the moon it says, and its maps of
+   the moons are right.
 6. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first;
    every header copy (FOLDER/headers/1 ...) the header of the first, byte for byte, and nothing more.
 
@@ -167,10 +168,12 @@ def check_eclipses(decisions, files, kernel, moons_kernel):
         back = np.array([bool(r.event & JUPITER_ECLIPSES_REAPPEARS_BIT) for r in mine], dtype=bool)
         dark_before = jupiter.dark(moon.number, left - second)
         dark_after = jupiter.dark(moon.number, left + second)
-        wrong = np.flatnonzero((dark_before != back) | (dark_after == back))
+        maps = jupiter.maps(moon.number, left, back)
+        wrong = np.flatnonzero((dark_before != back) | (dark_after == back) |
+                               np.array([(r.before, r.after) != pair for r, pair in zip(mine, maps)], dtype=bool))
 
         print(f"Eclipses  {moon.name:8} {len(mine)}: {'as calculated' if not len(wrong) else 'DIFFERENT'}")
-        problems += [f"eclipses: record {mine[n].order}, {moon.name}, is not the moment it says" for n in wrong]
+        problems += [f"eclipses: record {mine[n].order}, {moon.name}, is not as it says" for n in wrong]
 
     return problems
 

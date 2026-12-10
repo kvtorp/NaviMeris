@@ -9,6 +9,7 @@ How an eclipse is found, the moons and the shapes are decisions/eclipses.toml. F
    light left, and wherever that changes, closes in on the moment. An eclipse shorter than a look can be missed; only
    Callisto grazing the shadow makes one, fading too slowly to tell the time by.
 2. Those seen are kept: when the light reaches the Earth, in UTC, the moon not hidden behind the planet.
+3. Each is given its maps of the moons, before and after.
 
 The light of a moon is the part of the Sun its face sees past the planet, averaged over points spread evenly on it.
 The planet is flattened, so everything is stretched along its axis until it is a sphere, straight lines staying
@@ -39,7 +40,10 @@ SPOKES = 32
 # What planets.segment needs to know of a body
 Segment = namedtuple("Segment", "name target center")
 
-Event = namedtuple("Event", "julian_date moon reappears")
+Event = namedtuple("Event", "julian_date moon reappears before after")
+
+# The places of a map on either side of the planet
+SIDE = 4
 
 
 class Jupiter:
@@ -144,6 +148,59 @@ class Jupiter:
         return arrives, (behind > 0) & (off < self.decisions.equatorial_radius + self.radius[number])
 
 
+    def beside(self, number, t):
+        """
+        Where a moon appears beside the planet, at days t: the planet's radii east of it, negative to the west, and
+        whether it can be seen, neither dark nor in front of the planet or behind it.
+        """
+        moon = self.moon(number, t) - self.planet(t)
+        line = unit(self.planet(t) - self.earth(t + length(self.planet(t) - self.earth(t)) / LIGHT_KM_PER_DAY))
+        east = unit(np.cross(self.pole, line))
+        off, _ = across(self.stretched(moon), unit(self.stretched(line)))
+        radius = self.decisions.equatorial_radius
+        return np.sum(moon * east, axis=-1) / radius, (off >= radius) & ~self.dark(number, t)
+
+    def maps(self, number, t, reappears):
+        """The maps before and after each event of a moon, at days t; reappears is of each, whether it comes back."""
+        beside = {m.number: self.beside(m.number, t) for m in self.decisions.moons}
+        pairs = []
+
+        for n, back in enumerate(reappears):
+            # The moon itself is in one of the two, whatever this very moment says
+            moons = {m: float(east[n]) for m, (east, seen) in beside.items() if seen[n] or m == number}
+            places = map_places(moons, self.decisions.map_edges)
+            lit = sum(places.values())
+            dark = lit - places[number]
+            pairs.append((dark, lit) if back else (lit, dark))
+
+        return pairs
+
+
+def map_places(moons, edges):
+    """
+    The bit of each moon in a map, from how far east of the planet it is. On either side the moons stay in their order,
+    each in the place of its distance, or the nearest to it when that is taken: four places hold four moons.
+    """
+    bits = {}
+
+    for side in (1, -1):
+        out = sorted((side * east, moon) for moon, east in moons.items() if (east >= 0) == (side == 1))
+        places = []
+
+        for distance, _ in out:
+            own = sum(distance >= edge for edge in edges)
+            places.append(max(own, places[-1] + 1 if places else 0))
+
+        for n in range(len(places)):
+            # Those pushed beyond the last place come back in, and push the ones before them
+            places[n] = min(places[n], SIDE - len(places) + n)
+
+        for place, (_, moon) in zip(places, out):
+            bits[moon] = 1 << (SIDE + place if side == 1 else SIDE - 1 - place)
+
+    return bits
+
+
 def length(vectors):
     return np.linalg.norm(vectors, axis=-1)
 
@@ -186,7 +243,10 @@ def find(jupiter, first, end):
         arrives, hidden = jupiter.seen(moon.number, changes.tdb)
         utc = arrives - TT_MINUS_UTC_DAYS
         kept = ~hidden & (utc >= first) & (utc < end)
-        events += [Event(float(date), moon.number, not out) for date, out in zip(utc[kept], goes_out[kept])]
+        back = [not out for out in goes_out[kept]]
+        maps = jupiter.maps(moon.number, changes.tdb[kept], back)
+        events += [Event(float(date), moon.number, reappears, *pair)
+                   for date, reappears, pair in zip(utc[kept], back, maps)]
 
     return sorted(events)
 
@@ -199,6 +259,7 @@ def calendar(decisions, kernel, moons_kernel, data_set):
     events = find(jupiter, first, first + days)
     header = CALENDAR.new_header(julian_start=first, num_days=days, num_events=len(events))
     records = (CALENDAR.record(order=order, julian_date=event.julian_date,
-                               event=event.moon + (JUPITER_ECLIPSES_REAPPEARS_BIT if event.reappears else 0))
+                               event=event.moon + (JUPITER_ECLIPSES_REAPPEARS_BIT if event.reappears else 0),
+                               before=event.before, after=event.after)
                for order, event in enumerate(events))
     return header, records
