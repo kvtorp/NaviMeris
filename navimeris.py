@@ -1,14 +1,14 @@
 """
 NaviMeris makes the card files of NaviPuter, the celestial navigation computer, from the NaviFication definitions:
-the solar system's catalogue and ephemeris, and the stars' catalogue and positions. It decides nothing itself. The
-bodies, the stars, the kernel and the spans are all in the definitions, the git submodule in NaviFication/.
+the solar system's catalogue and ephemeris, the stars' catalogue and positions, and the calendar of the eclipses of
+Jupiter's moons. It decides nothing itself. The bodies, the stars, the kernels and the spans are all in the definitions, the git submodule in NaviFication/.
 
     python navimeris.py SET [FOLDER]
 
-SET is a data set of decisions/generation.toml, such as flash: one run makes all four files of that set, in as many
+SET is a data set of decisions/generation.toml, such as flash: one run makes all five files of that set, in as many
 copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ..., and the headers alone in as many header
 copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the project.
-The source files, the JPL kernel and Hipparcos, come from the NaviFication source cache, downloaded the first time.
+The source files, the JPL kernels and Hipparcos, come from the NaviFication source cache, downloaded the first time.
 Every run starts by cleaning away the card files of an earlier one in FOLDER (cardfiles.clean). The files are checked
 when made (verify.py); if any check fails, or the run stops on an error, the files are cleaned away too, so that only
 a set that checks out is ever left in FOLDER.
@@ -33,12 +33,13 @@ def copies(count):
     return f"{count} {'copy' if count == 1 else 'copies'}"
 
 
-def make(definitions, data_set, folders, header_folders, kernel):
+def make(definitions, data_set, folders, header_folders, kernel, moons_kernel):
     """
-    Writes the four card files of the data set into each of its copy folders, one file after the other, and the
+    Writes the five card files of the data set into each of its copy folders, one file after the other, and the
     header of each into each header folder.
     """
     import cardfiles
+    import eclipses
     import planets
     import stars
 
@@ -49,6 +50,7 @@ def make(definitions, data_set, folders, header_folders, kernel):
         (stars.CATALOGUE, lambda: stars.catalogue(definitions.stars)),
         (stars.POSITIONS, lambda: stars.positions(definitions.stars, source_path(STAR_SOURCE, definitions),
                                                   data_set.stars_start_year, data_set.stars_years)),
+        (eclipses.CALENDAR, lambda: eclipses.calendar(definitions.eclipses, kernel, moons_kernel, data_set)),
     ]
 
     for layout, contents in files:
@@ -103,9 +105,10 @@ def main(arguments):
     verified = False
 
     try:
-        with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
-            make(definitions, data_set, folders, header_folders, kernel)
-            verified = verify.check(definitions, data_set, folder, kernel)
+        with SPK.open(source_path(definitions.kernel, definitions)) as kernel, \
+                SPK.open(source_path(definitions.eclipses.kernel, definitions)) as moons_kernel:
+            make(definitions, data_set, folders, header_folders, kernel, moons_kernel)
+            verified = verify.check(definitions, data_set, folder, kernel, moons_kernel)
     finally:
         if not verified:
             removed = cardfiles.clean(folder, DATA_LAYOUTS)

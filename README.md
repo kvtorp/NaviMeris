@@ -1,8 +1,9 @@
 # NaviMeris
 
 The data pipeline of [NaviPuter](https://github.com/kvtorp/NaviPuter), a celestial navigation computer. It makes the
-four card files the device reads: the solar system's catalogue and ephemeris (Chebyshev series fitted to JPL's DE440,
-one per body and day), and the navigation stars' catalogue and yearly positions (from Hipparcos).
+five card files the device reads: the solar system's catalogue and ephemeris (Chebyshev series fitted to JPL's DE440,
+one per body and day), the navigation stars' catalogue and yearly positions (from Hipparcos), and a calendar of the eclipses of Jupiter's moons
+(from JPL's JUP365), a clock in the sky.
 
 NaviMeris decides nothing itself. The bodies, the stars, the kernel, the spans and the file layouts are all in
 [NaviFication](https://github.com/kvtorp/NaviFication), the definitions NaviPuter builds from too, included here as a
@@ -15,7 +16,7 @@ write a layout the device does not read.
     pip install -r requirements.txt
     python navimeris.py flash
 
-One run makes all four files of one data set (`decisions/generation.toml` in NaviFication), into `output/<set>` in the
+One run makes all five files of one data set (`decisions/generation.toml` in NaviFication), into `output/<set>` in the
 project, or the folder given after the set's name. A set is made in as many copies as it decides, each in a numbered
 folder: `output/sd/1`, `output/sd/2` ... NaviPuter keeps the copies on the card, and repairs one from another. A set
 may also have header copies, each card file's header alone, in `output/<set>/headers/1` ...: the flash set has one,
@@ -28,8 +29,10 @@ fails, or the run stops on an error, the files it made are removed too, so only 
 for the card or the flash upload. The checks: every file read back through the generated readers and
 packed again byte for byte, every record at its index with its key fields within their bounds, the record counts
 against the headers, the contents against the decisions, the series against the kernel at 17 points across every day, and the joins: each day's series begins
-where the day before ends, and each star's years are smooth. `python verify.py <set> [folder]` runs the checks alone.
-`python -m unittest discover tests` plants records in the wrong place, in memory, and sees the checks find them.
+where the day before ends, and each star's years are smooth. Each eclipse is found to be the moment it
+says. `python verify.py <set> [folder]` runs the checks alone.
+`python -m unittest discover tests` plants records in the wrong place, in memory, and sees the checks find them, and holds the eclipses against the ones the
+IMCCE (Observatoire de Paris) publishes, from its own theory of the moons.
 
 Alpha Centauri A follows its orbit around the A-B barycentre, by the model in NaviFication's
 `navification/models/alpha_centauri.py`, the one NaviPuter's test references use too.
@@ -38,9 +41,10 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 
 | File | What |
 |---|---|
-| `navimeris.py` | makes one data set: the four files, then the checks |
+| `navimeris.py` | makes one data set: the five files, then the checks |
 | `planets.py` | the solar system catalogue, and the ephemeris fitted to the kernel |
 | `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
+| `eclipses.py` | the calendar of the eclipses of Jupiter's moons |
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
 | `verify.py` | the checks |
 | `tests/` | the checks tried on faults planted in a set as made |

@@ -4,14 +4,16 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
 1. Layout: every file is read through the generated readers (checksums, file type, every record at its own index),
    then packed again through the generated writers. The result must equal the file, byte for byte.
 2. Decisions: what the files hold must be what the definitions decide: the stars and their order, the solar system
-   bodies with their names and use, and the spans of the data set.
+   bodies with their names and use, the spans of the data set, and the eclipses in order within theirs.
 3. Accuracy: the Chebyshev series, with the coefficients as the device reads them, must follow the kernel within
    checks.series_accuracy (generation.toml) of each body's distance, at 17 points across every day, the nodes and the
    points between them.
 4. Joins: where one day's series ends and the next day's begins, the two must meet within twice that; and each star's
    yearly directions must be smooth, their fourth difference within checks.star_smoothness. A record that is sound and
    at its own index but holds another day or year breaks them, and so does a fault of the making.
-5. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first;
+5. Eclipses: a second before each the moon has more light than decided (decisions/eclipses.toml) and a second after it
+   less, or the other way about when it comes back: every record is the moment it says, of the moon it says.
+6. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first;
    every header copy (FOLDER/headers/1 ...) the header of the first, byte for byte, and nothing more.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
@@ -66,6 +68,7 @@ def check_layout(layouts, folder):
 
 
 def check_decisions(definitions, data_set, files):
+    from generated.formats import JUPITER_ECLIPSES_MOON_BITS, JUPITER_ECLIPSES_REAPPEARS_BIT
     from planets import span
 
     problems = []
@@ -101,6 +104,20 @@ def check_decisions(definitions, data_set, files):
         problems.append(f"solar ephemeris: {len(records)} records, {len(definitions.bodies)} bodies for the header's "
                         f"{header.num_days} days make {len(definitions.bodies) * header.num_days}")
 
+    header, records = files["jupiter_eclipses"]
+    if (header.julian_start, header.num_days) != (first_day, days):
+        problems.append(f"eclipses: from {header.julian_start} for {header.num_days} days, the {data_set.name} set "
+                        f"{first_day} for {days}")
+    if len(records) != header.num_events:
+        problems.append(f"eclipses: {len(records)} records, the header's count is {header.num_events}")
+    dates = [r.julian_date for r in records]
+    if dates != sorted(dates) or (dates and not first_day <= dates[0] <= dates[-1] < first_day + days):
+        problems.append("eclipses: the dates are not in order, within the span")
+    moons = {m.number for m in definitions.eclipses.moons}
+    if not all(r.event & JUPITER_ECLIPSES_MOON_BITS in moons
+               and not r.event & ~(JUPITER_ECLIPSES_MOON_BITS | JUPITER_ECLIPSES_REAPPEARS_BIT) for r in records):
+        problems.append("eclipses: an event is of no moon of eclipses.toml")
+
     print(f"Decisions {len(definitions.stars)} stars, {len(definitions.bodies)} bodies, the {data_set.name} set: "
           f"{'as decided' if not problems else 'DIFFERENT'}")
     return problems
@@ -131,6 +148,29 @@ def check_accuracy(definitions, files, kernel):
         if relative[worst] > definitions.checks.series_accuracy:
             problems.append(f"{body.name}: the series is off by {relative[worst]:.1e} of its distance on day "
                             f"{days[worst[0]]}, more than {definitions.checks.series_accuracy:.0e}")
+
+    return problems
+
+
+def check_eclipses(decisions, files, kernel, moons_kernel):
+    from eclipses import Jupiter
+    from generated.formats import JUPITER_ECLIPSES_MOON_BITS, JUPITER_ECLIPSES_REAPPEARS_BIT
+
+    header, records = files["jupiter_eclipses"]
+    jupiter = Jupiter(decisions, kernel, moons_kernel, header.julian_start - 2, header.julian_start + header.num_days + 2)
+    second = 1 / 86400
+    problems = []
+
+    for moon in decisions.moons:
+        mine = [r for r in records if r.event & JUPITER_ECLIPSES_MOON_BITS == moon.number]
+        left = jupiter.left(moon.number, np.array([r.julian_date for r in mine]))
+        back = np.array([bool(r.event & JUPITER_ECLIPSES_REAPPEARS_BIT) for r in mine], dtype=bool)
+        dark_before = jupiter.dark(moon.number, left - second)
+        dark_after = jupiter.dark(moon.number, left + second)
+        wrong = np.flatnonzero((dark_before != back) | (dark_after == back))
+
+        print(f"Eclipses  {moon.name:8} {len(mine)}: {'as calculated' if not len(wrong) else 'DIFFERENT'}")
+        problems += [f"eclipses: record {mine[n].order}, {moon.name}, is not the moment it says" for n in wrong]
 
     return problems
 
@@ -242,7 +282,7 @@ def check_header_copies(layouts, files, folders):
     return problems
 
 
-def check(definitions, data_set, folder, kernel):
+def check(definitions, data_set, folder, kernel, moons_kernel):
     """
     Checks the card files of the data set in folder: the first copy fully, the others against it. True if all is
     well; every problem is printed.
@@ -267,6 +307,7 @@ def check(definitions, data_set, folder, kernel):
     if not decided:
         problems += check_accuracy(definitions, files, kernel)
         problems += check_joins(definitions.checks, files, definitions.bodies)
+        problems += check_eclipses(definitions.eclipses, files, kernel, moons_kernel)
 
     for problem in problems:
         print(f"FAILED: {problem}")
@@ -293,8 +334,9 @@ def main(arguments):
 
     folder = arguments[1] if len(arguments) > 1 else os.path.join(HERE, "output", data_set.name)
 
-    with SPK.open(source_path(definitions.kernel, definitions)) as kernel:
-        return 0 if check(definitions, data_set, folder, kernel) else 1
+    with SPK.open(source_path(definitions.kernel, definitions)) as kernel, \
+            SPK.open(source_path(definitions.eclipses.kernel, definitions)) as moons_kernel:
+        return 0 if check(definitions, data_set, folder, kernel, moons_kernel) else 1
 
 
 if __name__ == "__main__":
