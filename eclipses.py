@@ -8,7 +8,8 @@ How an eclipse is found, the moons and the shapes are decisions/eclipses.toml. F
 1. Skyfield's find_discrete looks every LOOK days whether the moon is dark, with less than the decided part of its
    light left, and wherever that changes, closes in on the moment. An eclipse shorter than a look can be missed; only
    Callisto grazing the shadow makes one, fading too slowly to tell the time by.
-2. Those seen are kept: when the light reaches the Earth, in UTC, the moon not hidden behind the planet.
+2. Those that can be seen are kept: when the light reaches the Earth, the moon is far enough out from the planet's
+   edge (which leaves out those behind it), and the planet from the Sun.
 3. Each is given its maps of the moons, before and after.
 
 The light of a moon is the part of the Sun its face sees past the planet, averaged over points spread evenly on it.
@@ -135,17 +136,23 @@ class Jupiter:
         return t
 
     def seen(self, number, t):
-        """Where the moon is from the Earth when its light left at days t: the days it arrives, and whether hidden."""
+        """
+        When the moon's light that left at days t reaches the Earth, days TDB, and whether the moon is then far enough
+        from the planet and the Sun to be seen.
+        """
         moon = self.moon(number, t)
         arrives = t
 
         for _ in range(4):
             arrives = t + length(moon - self.earth(arrives)) / LIGHT_KM_PER_DAY
 
-        line = unit(moon - self.earth(arrives))
-        off, behind = across(self.stretched(moon - self.planet(t)), unit(self.stretched(line)))
-        # The whole of it must be clear of the planet's limb
-        return arrives, (behind > 0) & (off < self.decisions.equatorial_radius + self.radius[number])
+        earth = self.earth(arrives)
+        line = unit(moon - earth)
+        off, _ = across(self.stretched(moon - self.planet(t)), unit(self.stretched(line)))
+        from_limb = (off - self.decisions.equatorial_radius) / length(moon - earth)
+        from_sun = np.arccos(np.clip(np.sum(line * unit(self.sun(arrives) - earth), axis=-1), -1, 1))
+        return arrives, ((np.degrees(from_limb) * 3600 >= self.decisions.limb_least)
+                         & (np.degrees(from_sun) >= self.decisions.sun_least))
 
 
     def beside(self, number, t):
@@ -240,9 +247,9 @@ def find(jupiter, first, end):
 
         dark.step_days = LOOK
         changes, goes_out = find_discrete(start, stop, dark)
-        arrives, hidden = jupiter.seen(moon.number, changes.tdb)
+        arrives, seen = jupiter.seen(moon.number, changes.tdb)
         utc = arrives - TT_MINUS_UTC_DAYS
-        kept = ~hidden & (utc >= first) & (utc < end)
+        kept = seen & (utc >= first) & (utc < end)
         back = [not out for out in goes_out[kept]]
         maps = jupiter.maps(moon.number, changes.tdb[kept], back)
         events += [Event(float(date), moon.number, reappears, *pair)

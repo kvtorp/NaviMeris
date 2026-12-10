@@ -49,7 +49,8 @@ class Eclipses(unittest.TestCase):
         with SPK.open(source_path(DEFINITIONS.kernel, DEFINITIONS)) as kernel, \
                 SPK.open(source_path(DEFINITIONS.eclipses.kernel, DEFINITIONS)) as moons_kernel:
             def found(light):
-                decisions = dataclasses.replace(DEFINITIONS.eclipses, light=light)
+                # Opposition was on 10 January: the ones close to the planet are wanted too
+                decisions = dataclasses.replace(DEFINITIONS.eclipses, light=light, limb_least=1.0)
                 jupiter = eclipses.Jupiter(decisions, kernel, moons_kernel, FIRST_DAY - 2, FIRST_DAY + 34)
                 return eclipses.find(jupiter, FIRST_DAY, FIRST_DAY + 32)
 
