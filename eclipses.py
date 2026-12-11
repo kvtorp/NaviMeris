@@ -32,6 +32,7 @@ CALENDAR = LAYOUTS["jupiter_eclipses"]
 
 LIGHT_KM_PER_DAY = 299792.458 * 86400
 
+STRETCH = 366                           # days searched at a time, so that a century takes no more memory than a year
 LOOK = 10 / 1440                        # days between looks; Io is two hours in the shadow
 
 # The points on a moon's face: rings of equal area, so that every point is worth the same
@@ -237,6 +238,11 @@ def sun_seen(x):
 
 def find(jupiter, first, end):
     """Every event seen from the start of Julian day first to that of end, UTC, in order."""
+    return [event for start in range(first, end, STRETCH)
+            for event in find_stretch(jupiter, start, min(start + STRETCH, end))]
+
+
+def find_stretch(jupiter, first, end):
     timescale = load.timescale(builtin=True)
     start, stop = timescale.tdb_jd(first - 1), timescale.tdb_jd(end + 1)
     events = []
