@@ -41,10 +41,11 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 
 | File | What |
 |---|---|
-| `navimeris.py` | makes one data set: the five files, then the checks |
+| `navimeris.py` | makes one data set: the five files and the collections it carries, then the checks |
 | `planets.py` | the solar system catalogue, and the ephemeris fitted to the kernel |
 | `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
 | `eclipses.py` | the calendar of the eclipses of Jupiter's moons |
+| `collections_osm.py` | a collection: a waypoint file made from a snapshot of OpenStreetMap, such as the lights of the Mediterranean |
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
 | `verify.py` | the checks |
 | `tests/` | the checks tried on faults planted in a set as made |
@@ -52,9 +53,20 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 | `LICENSE` | the MIT licence, NaviMeris's own |
 | `licenses/README.md` | the packages and data NaviMeris uses, their licences, and acknowledgements |
 
+## Collections
+
+Besides the five files, a data set may carry collections (NaviFication's `decisions/collections.toml`): waypoint files
+in the layout of the device's own, made from a snapshot of OpenStreetMap. The first is `lights-med.bin`, the lighthouses
+and major lights of the Mediterranean, each with its character as the charts abbreviate it (`Fl(3)W 15s 49m 19M
+E2061.5`), on the card only. A snapshot is taken with `python -m navification.fetch --snapshot osm_med_lights` in
+NaviFication, and recorded there by hand.
+
+The map data is © OpenStreetMap contributors, under the Open Database License (ODbL 1.0); a collection made from it is
+a derived database, offered under the same licence.
+
 ## Licence
 
-MIT, in `LICENSE`.
+MIT, in `LICENSE`; the collections' data under the ODbL, as above.
 
 Written with Claude, Anthropic's AI model. The author set the direction, the decisions and the principles, and
 reviewed the work; much of the code was written by Claude.

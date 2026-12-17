@@ -16,6 +16,10 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
    the moons are right.
 6. Copies: every further copy of the set (FOLDER/2, FOLDER/3 ...) read through the readers, and equal to the first;
    every header copy (FOLDER/headers/1 ...) the header of the first, byte for byte, and nothing more.
+7. Collections (decisions/collections.toml), on the sets that carry them, through the same checks of layout and
+   copies, then: the header's counts, every waypoint at its slot with the next number, a collection's provenance, not
+   deleted, inside the area, its location vector the device's for its latitude and longitude, its name not empty, and
+   all of them what the snapshot gives, made again from it.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
 """
@@ -285,6 +289,62 @@ def check_header_copies(layouts, files, folders):
     return problems
 
 
+def collection_layouts(definitions, data_set=None):
+    """
+    The layout of each collection, the waypoints' under the collection's name and file: of those the data set carries,
+    or of all of them without one.
+    """
+    from dataclasses import replace
+
+    from generated.formats import LAYOUTS
+
+    return {c.name: replace(LAYOUTS["waypoints"], name=c.name, file=c.file) for c in definitions.collections
+            if data_set is None or data_set.name in c.sets}
+
+
+def check_collections(definitions, data_set, files):
+    import collections_osm
+
+    problems = []
+
+    for collection in definitions.collections:
+        if data_set.name not in collection.sets:
+            continue
+
+        header, records = files[collection.name]
+        _, expected, _ = collections_osm.waypoints(collection, source_path(collection.source, definitions))
+        problems_before = len(problems)
+
+        if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
+            problems.append(f"{collection.file}: the header counts {header.num_slots} slots, {header.num_deleted} "
+                            f"deleted, next number {header.next_number}, for {len(records)} waypoints")
+
+        for slot, record in enumerate(records):
+            location = collections_osm.location_of(record.latitude, record.longitude)
+            what = f"{collection.file} slot {slot} ({record.name})"
+
+            if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
+                problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
+
+            if record.provenance != collections_osm.WAYPOINTS_PROVENANCE_COLLECTION or not record.name:
+                problems.append(f"{what}: provenance {record.provenance}, or no name")
+
+            if not collection.contains(record.latitude, record.longitude):
+                problems.append(f"{what}: outside the area")
+
+            if max(abs(a - b) for a, b in zip(location, record.location)) > 1e-15:
+                problems.append(f"{what}: its location is not its latitude and longitude's")
+
+        if records != expected:
+            problems.append(f"{collection.file}: not what the snapshot {collection.source} gives")
+
+        described = sum(1 for r in records if r.description)
+        print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description: "
+              f"{'as decided' if len(problems) == problems_before else 'WRONG'}")
+
+    return problems
+
+
 def check(definitions, data_set, folder, kernel, moons_kernel):
     """
     Checks the card files of the data set in folder: the first copy fully, the others against it. True if all is
@@ -294,11 +354,12 @@ def check(definitions, data_set, folder, kernel, moons_kernel):
     from generated.formats import DATA_LAYOUTS, FormatError
 
     folders = copy_folders(folder, data_set.copies)
+    layouts = {**DATA_LAYOUTS, **collection_layouts(definitions, data_set)}
 
     try:
-        files, problems = check_layout(DATA_LAYOUTS, folders[0])
-        problems += check_copies(DATA_LAYOUTS, folders)
-        problems += check_header_copies(DATA_LAYOUTS, files, header_folders(folder, data_set.header_copies))
+        files, problems = check_layout(layouts, folders[0])
+        problems += check_copies(layouts, folders)
+        problems += check_header_copies(layouts, files, header_folders(folder, data_set.header_copies))
     except (FormatError, OSError) as error:
         print(f"FAILED: {error}")
         return False
@@ -311,6 +372,8 @@ def check(definitions, data_set, folder, kernel, moons_kernel):
         problems += check_accuracy(definitions, files, kernel)
         problems += check_joins(definitions.checks, files, definitions.bodies)
         problems += check_eclipses(definitions.eclipses, files, kernel, moons_kernel)
+
+    problems += check_collections(definitions, data_set, files)
 
     for problem in problems:
         print(f"FAILED: {problem}")

@@ -1,14 +1,15 @@
 """
 NaviMeris makes the card files of NaviPuter, the celestial navigation computer, from the NaviFication definitions:
 the solar system's catalogue and ephemeris, the stars' catalogue and positions, and the calendar of the eclipses of
-Jupiter's moons. It decides nothing itself. The bodies, the stars, the kernels and the spans are all in the definitions, the git submodule in NaviFication/.
+Jupiter's moons; and the collections the set carries, waypoint files made from snapshots of OpenStreetMap, such as the
+lights of the Mediterranean (collections_osm.py). It decides nothing itself. The bodies, the stars, the kernels and the spans are all in the definitions, the git submodule in NaviFication/.
 
     python navimeris.py SET [FOLDER]
 
-SET is a data set of decisions/generation.toml, such as flash: one run makes all five files of that set, in as many
-copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ..., and the headers alone in as many header
+SET is a data set of decisions/generation.toml, such as flash: one run makes all five files of that set, and the
+collections it carries, in as many copies as the set has, each in a numbered folder: FOLDER/1, FOLDER/2 ..., and the headers alone in as many header
 copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the project.
-The source files, the JPL kernels and Hipparcos, come from the NaviFication source cache, downloaded the first time.
+The source files, the JPL kernels, Hipparcos and the snapshots of OpenStreetMap, come from the NaviFication source cache, downloaded the first time.
 Every run starts by cleaning away the card files of an earlier one in FOLDER (cardfiles.clean). The files are checked
 when made (verify.py); if any check fails, or the run stops on an error, the files are cleaned away too, so that only
 a set that checks out is ever left in FOLDER.
@@ -53,6 +54,16 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel):
         (eclipses.CALENDAR, lambda: eclipses.calendar(definitions.eclipses, kernel, moons_kernel, data_set)),
     ]
 
+    import collections_osm
+    import verify
+
+    layouts = verify.collection_layouts(definitions, data_set)
+
+    for collection in definitions.collections:
+        if collection.name in layouts:
+            snapshot = source_path(collection.source, definitions)
+            files.append((layouts[collection.name], lambda c=collection, p=snapshot: collections_osm.waypoints(c, p)[:2]))
+
     for layout, contents in files:
         started = time.monotonic()
         header, records = contents()
@@ -96,7 +107,9 @@ def main(arguments):
 
     from generated.formats import DATA_LAYOUTS
 
-    removed = cardfiles.clean(folder, DATA_LAYOUTS)
+    # Every collection's file cleaned away, carried by the set or not, so that none of an earlier run is left
+    made_here = {**DATA_LAYOUTS, **verify.collection_layouts(definitions)}
+    removed = cardfiles.clean(folder, made_here)
     print(f"Clean     {removed} files of an earlier run removed")
 
     for copy_folder in folders + header_folders:
@@ -111,7 +124,7 @@ def main(arguments):
             verified = verify.check(definitions, data_set, folder, kernel, moons_kernel)
     finally:
         if not verified:
-            removed = cardfiles.clean(folder, DATA_LAYOUTS)
+            removed = cardfiles.clean(folder, made_here)
             print(f"Clean     the set does not check out: its {removed} files removed")
 
     return 0 if verified else 1

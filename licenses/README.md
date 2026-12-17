@@ -14,6 +14,12 @@ files are made from.
 | **Skyfield** (Brandon Rhodes) | the stars: the Hipparcos catalogue, the timescale, and positions seen from the solar system barycentre | MIT |
 | **NumPy** | the sample times and the checks of the series | BSD 3-clause |
 | **pandas** | the Hipparcos catalogue as a table, read by Skyfield | BSD 3-clause |
+| **Unidecode** (Tomaž Šolc) | the names of the collections' places in ASCII, as the device shows them | GPL 2 or later |
+
+Unidecode is the one package under a copyleft licence. It is imported, never copied in: NaviMeris's own code stays
+MIT, which the GPL allows a program to use it with, and what it makes, the collections' names, is data the GPL does not
+reach. It was chosen over the ISC-licensed anyascii for its Greek (Φάρος Σουνίου: Pharos Souniou, against Faros
+Soynioy).
 
 The shared definitions, NaviFication, are a git submodule, and use the Python standard library only.
 
@@ -26,6 +32,11 @@ Made into the card files, which carry what the device needs of it:
   Lunar Ephemerides DE440 and DE441", The Astronomical Journal 161:105.
 - **The Hipparcos Catalogue**, European Space Agency (1997), The Hipparcos and Tycho Catalogues, ESA SP-1200,
   through the CDS, Strasbourg (catalogue I/239).
+
+- **OpenStreetMap**, © OpenStreetMap contributors, under the Open Database License (ODbL 1.0,
+  https://opendatacommons.org/licenses/odbl/1-0/), through the Overpass API: the lighthouses and lights of the
+  collections. A collection is a derived database of OpenStreetMap, and is offered under the ODbL, with this
+  attribution; the device must say where it comes from wherever it shows one.
 
 Which copy of each was used is recorded in NaviFication's `sources.toml`, by size and SHA-256.
 
