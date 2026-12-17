@@ -75,30 +75,28 @@ class Tree:
         return self.values[vertex]
 
 
-def tree_of(records, collection):
+def tree_of(records, keys):
     """
-    The tree of a collection's waypoints, as the device adds them, each name by its own words (name_key: "Cabo de
-    Formentor" as formentorcabo), and by its number
+    The tree of a collection's waypoints, as the device adds them: each by its key, the whole name's own words
+    (collections_osm.unique_names: "Cabo de Formentor" as formentorcabo), and by its number
     """
-    from collections_osm import own_name
-
     tree = Tree()
 
-    for record in records:
+    for record, key in zip(records, keys):
         if record.deleted:
             continue
 
         if not record.route_only:
-            tree.add(own_name(record.name, collection), record.slot)
+            tree.add(key, record.slot)
 
         tree.add(f"WP{record.number}", record.slot)
 
     return tree
 
 
-def index(records, collection):
-    """The header and the records of the collection's index file."""
-    tree = tree_of(records, collection)
+def index(records, keys):
+    """The header and the records of the collection's index file, the waypoints each by its key."""
+    tree = tree_of(records, keys)
     header = LAYOUT.new_header(vertex_count=len(tree.parents), match_count=tree.matches)
     vertices = [LAYOUT.record(vertex=n, parent=tree.parents[n], flags=0 if tree.values[n] is None else 1,
                               value=tree.values[n] or 0, next=tuple(tree.next[n]))

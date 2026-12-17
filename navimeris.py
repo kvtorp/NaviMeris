@@ -84,9 +84,9 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
 
         # A fresh snapshot, or the latest in the cache; kept beside the set, which is checked against it
         snapshot = keep_snapshot(snapshot_path(collection.source, definitions), sources_folder)
-        made = collections_osm.waypoints(collection, snapshot)[:2]
-        files.append((layouts[collection.name], lambda m=made: m))
-        files.append((layouts[collection.name + "_index"], lambda m=made, c=collection: collection_index.index(m[1], c)))
+        made = collections_osm.waypoints(collection, snapshot)
+        files.append((layouts[collection.name], lambda m=made: m[:2]))
+        files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1], [p["key"] for p in m[2]])))
 
     for layout, contents in files:
         started = time.monotonic()

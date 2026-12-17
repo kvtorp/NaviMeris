@@ -195,14 +195,14 @@ def own_name(name, collection):
 
 
 def ascii_name(tags, collection=None):
-    """The place's name, ASCII, as shown (without_lighthouse), at most the field's length; "" for none."""
+    """The place's name, ASCII, as shown (without_lighthouse), whole: cut to the field when written; "" for none."""
     for key in ("seamark:name", "name:en", "name", "int_name"):
         name = unidecode(tags.get(key, "")).strip()
         name = re.sub(r"\s+", " ", re.sub(r"[^ -~]", "", name))
         name = without_lighthouse(name, collection)
 
         if name:
-            return name[:NAME_LENGTH].rstrip()
+            return name
 
     return ""
 
@@ -338,24 +338,28 @@ def name_key(name, collection):
 
 def unique_names(places, collection=None):
     """
-    Each place's name made unique as the device makes a waypoint's (WaypointLibrary::uniqueName), by its key in the
-    index (name_key): against the keys before it, the WP<number> keys of all and the places' reserved names; -2, -3 ...
-    added to the name, cut short where it must. A name the index cannot hold becomes the number's.
+    Each place's name cut to the field, and its key in the index made from the whole name (name_key: "Cabo de
+    Formentor" is shown "Cabo de Formento" and found by formentor), as the index holds a key, its first 16. Both made
+    unique as the device makes a waypoint's name (WaypointLibrary::uniqueName), against the keys before it, the
+    WP<number> keys of all and the places' reserved names: -2, -3 ... added to the name and the key, each cut short
+    where it must. A name the index cannot hold becomes the number's.
     """
     taken_keys = {index_key(f"WP{n + 1}") for n in range(len(places))} | {index_key(r) for r in RESERVED_NAMES}
 
     for number, place in enumerate(places, start=1):
-        given = place["name"] if name_key(place["name"], collection) else f"WP{number}"
-        name = given
-        suffix = 2
+        held = name_key(place["name"], collection)[:NAME_LENGTH]
+        shown = place["name"][:NAME_LENGTH].rstrip() if held else f"WP{number}"
+        base = held or index_key(shown)
+        name, key, suffix = shown, base, 2
 
-        while name_key(name, collection) in taken_keys and name != f"WP{number}":
+        while key in taken_keys and shown != f"WP{number}":
             ending = f"-{suffix}"
-            name = given[:NAME_LENGTH - len(ending)] + ending
+            name = shown[:NAME_LENGTH - len(ending)] + ending
+            key = base[:NAME_LENGTH - len(ending)] + ending
             suffix += 1
 
-        place["name"] = name
-        taken_keys.add(name_key(name, collection))
+        place["name"], place["key"] = name, key
+        taken_keys.add(key)
 
     return places
 

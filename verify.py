@@ -346,7 +346,8 @@ def check_collections(definitions, data_set, files, folder):
             problems.append(f"{collection.file}: no snapshot kept beside the set in {sources_folder(folder)}")
             continue
 
-        _, expected, _ = collections_osm.waypoints(collection, snapshot)
+        _, expected, places = collections_osm.waypoints(collection, snapshot)
+        names = [p["key"] for p in places]
 
         if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
             problems.append(f"{collection.file}: the header counts {header.num_slots} slots, {header.num_deleted} "
@@ -357,7 +358,7 @@ def check_collections(definitions, data_set, files, folder):
         for slot, record in enumerate(records):
             location = collections_osm.location_of(record.latitude, record.longitude)
             what = f"{collection.file} slot {slot} ({record.name})"
-            key = collections_osm.name_key(record.name, collection)
+            key = names[slot] if slot < len(names) else ""
 
             if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
                 problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
@@ -380,13 +381,13 @@ def check_collections(definitions, data_set, files, folder):
         if records != expected:
             problems.append(f"{collection.file}: not what the snapshot {os.path.basename(snapshot)} gives")
 
-        expected_header, expected_vertices = collection_index.index(records, collection)
-        tree = collection_index.tree_of(records, collection)
+        expected_header, expected_vertices = collection_index.index(records, names)
+        tree = collection_index.tree_of(records, names)
 
         if (index_header, vertices) != (expected_header, expected_vertices):
             problems.append(f"{collection.index}: not the index the waypoints give")
 
-        lost = [r.name for r in records if tree.lookup(collections_osm.own_name(r.name, collection)) != r.slot or
+        lost = [r.name for r, key in zip(records, names) if tree.lookup(key) != r.slot or
                 tree.lookup(f"WP{r.number}") != r.slot]
 
         if lost:

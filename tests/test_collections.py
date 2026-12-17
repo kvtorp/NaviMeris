@@ -80,8 +80,10 @@ class Names(unittest.TestCase):
 
     def test_names_unique_as_the_index_sees_them(self):
         places = [{"name": n} for n in ("Vidio", "VIDIO", "Vidio-2", "WP1", "Origin", "Sixteen letters!", "Sixteen letters?")]
-        self.assertEqual([p["name"] for p in co.unique_names(places, LIGHTS)],
+        unique = co.unique_names(places, LIGHTS)
+        self.assertEqual([p["name"] for p in unique],
                          ["Vidio", "VIDIO-2", "Vidio-2-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
+        self.assertEqual(len({p["key"] for p in unique}), len(unique))
 
     def test_a_light_without_a_name_is_named_by_its_position(self):
         light = element(1, -38.55, -73.9, seamark__type="light_major", seamark__light__character="Fl",
@@ -132,15 +134,17 @@ class Places(unittest.TestCase):
 
 class Index(unittest.TestCase):
 
-    def test_a_name_by_its_own_words(self):
-        record = co.LAYOUT.record(slot=0, number=1, name="Cabo de Formentor", description="", location_hash="",
-                                  latitude=0.0, longitude=0.0, location=(1.0, 0.0, 0.0), provenance=5, deleted=0,
-                                  route_only=0, creator_device_high=0, creator_device_low=0, creator_boot=0,
-                                  creator_sequence=1, version=1, changed_device_high=0, changed_device_low=0,
-                                  changed_boot=0)
-        tree = ci.tree_of([record], LIGHTS)
-        self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("wp1"), tree.lookup("cabodeformentor")),
-                         (0, 0, None))
+    def test_a_name_by_its_own_words_whole(self):
+        places = co.unique_names([{"name": "Cabo de Formentor"}, {"name": "Formentor"}], LIGHTS)
+        self.assertEqual([(p["name"], p["key"]) for p in places],
+                         [("Cabo de Formento", "formentorcabo"), ("Formentor", "formentor")])
+        records = [co.LAYOUT.record(slot=n, number=n + 1, name=p["name"], description="", location_hash="",
+                                    latitude=0.0, longitude=0.0, location=(1.0, 0.0, 0.0), provenance=5, deleted=0,
+                                    route_only=0, creator_device_high=0, creator_device_low=0, creator_boot=0,
+                                    creator_sequence=n + 1, version=1, changed_device_high=0, changed_device_low=0,
+                                    changed_boot=0) for n, p in enumerate(places)]
+        tree = ci.tree_of(records, [p["key"] for p in places])
+        self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("formentor"), tree.lookup("wp2")), (0, 1, 1))
 
     def test_as_the_device_builds_it(self):
         tree = ci.Tree()
