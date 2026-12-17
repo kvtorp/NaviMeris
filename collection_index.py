@@ -77,16 +77,16 @@ class Tree:
 
 def tree_of(records, keys):
     """
-    The tree of a collection's waypoints, as the device adds them: each by its key, the whole name's own words
-    (collections_osm.unique_names: "Cabo de Formentor" as formentorcabo), and by its number
+    The tree of a collection's waypoints, as the device adds them: each by its keys, the own words of the name shown and
+    of its other names (collections_osm.unique_names: "Cabo de Formentor" as formentorcabo), and by its number
     """
     tree = Tree()
 
-    for record, key in zip(records, keys):
+    for record, held in zip(records, keys):
         if record.deleted:
             continue
 
-        if not record.route_only:
+        for key in held if not record.route_only else []:
             tree.add(key, record.slot)
 
         tree.add(f"WP{record.number}", record.slot)

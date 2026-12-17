@@ -194,17 +194,43 @@ def own_name(name, collection):
     return text if index_key(text) else name
 
 
+# The name tags without a collection to say them, for the tests
+SHOWN_NAME = ("seamark:name", "name:en", "name", "int_name")
+
+
+def clean(text, collection):
+    """A name ASCII, its spaces single, without the words for lighthouse (without_lighthouse)."""
+    name = unidecode(text).strip()
+    name = re.sub(r"\s+", " ", re.sub(r"[^ -~]", "", name))
+    return without_lighthouse(name, collection)
+
+
 def ascii_name(tags, collection=None):
-    """The place's name, ASCII, as shown (without_lighthouse), whole: cut to the field when written; "" for none."""
-    for key in ("seamark:name", "name:en", "name", "int_name"):
-        name = unidecode(tags.get(key, "")).strip()
-        name = re.sub(r"\s+", " ", re.sub(r"[^ -~]", "", name))
-        name = without_lighthouse(name, collection)
+    """
+    The place's name as shown, from the first of the collection's shown_name tags it has, ASCII, without the words for
+    lighthouse, whole: cut to the field when written; "" for none.
+    """
+    for key in (collection.shown_name if collection else SHOWN_NAME):
+        name = clean(tags.get(key, ""), collection)
 
         if name:
             return name
 
     return ""
+
+
+def names_of(tags, collection):
+    """Every name a place is found by, of the collection's index_names tags: its own and the English; ; parts apart."""
+    names = []
+
+    for key in (collection.index_names if collection else SHOWN_NAME):
+        for part in tags.get(key, "").split(";"):
+            name = clean(part, collection)
+
+            if name and name not in names:
+                names.append(name)
+
+    return names
 
 
 def reference_of(tags):
@@ -311,7 +337,12 @@ def places_of(collection, elements):
 
             seen.add(description)
             name = name or position_name(element["lat"], element["lon"])
-            places.append({"name": name, "description": description, "reference": reference,
+
+            # Found by its own names, and by the building's beside it: Cabo de Caballeria by cavalleria
+            found_by = names_of(element["tags"], collection)
+            found_by += [n for e in group if e not in shown for n in names_of(e["tags"], collection)
+                         if n not in found_by]
+            places.append({"name": name, "names": found_by, "description": description, "reference": reference,
                            "latitude": element["lat"], "longitude": element["lon"],
                            "osm": f"{element['type']}/{element['id']}"})
 
@@ -360,6 +391,17 @@ def unique_names(places, collection=None):
 
         place["name"], place["key"] = name, key
         taken_keys.add(key)
+
+    # Then the other names each place is found by, where no place has the key already: the first keeps it
+    for place in places:
+        place["keys"] = [place["key"]]
+
+        for other in place.get("names", []):
+            key = name_key(other, collection)[:NAME_LENGTH]
+
+            if key and key not in taken_keys:
+                place["keys"].append(key)
+                taken_keys.add(key)
 
     return places
 

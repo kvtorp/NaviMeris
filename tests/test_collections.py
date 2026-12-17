@@ -85,6 +85,15 @@ class Names(unittest.TestCase):
                          ["Vidio", "VIDIO-2", "Vidio-2-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
         self.assertEqual(len({p["key"] for p in unique}), len(unique))
 
+    def test_found_by_its_own_names_and_the_english_and_the_building(self):
+        light = element(1, 40.089, 4.0922, seamark__type="light_major", seamark__name="Cabo de Caballeria",
+                        seamark__light__reference="E 0350", name__pl="Przyladek Cavalleria")
+        building = element(2, 40.0890, 4.0923, man_made="lighthouse", name="Far de Cavalleria",
+                           name__en="Cavalleria Lighthouse")
+        places = co.unique_names(co.places_of(LIGHTS, [light, building]), LIGHTS)
+        self.assertEqual([(p["name"], p["keys"]) for p in places],
+                         [("Cabo de Caballer", ["caballeriacabo", "cavalleria"])])
+
     def test_a_light_without_a_name_is_named_by_its_position(self):
         light = element(1, -38.55, -73.9, seamark__type="light_major", seamark__light__character="Fl",
                         seamark__light__colour="white")
@@ -143,7 +152,7 @@ class Index(unittest.TestCase):
                                     route_only=0, creator_device_high=0, creator_device_low=0, creator_boot=0,
                                     creator_sequence=n + 1, version=1, changed_device_high=0, changed_device_low=0,
                                     changed_boot=0) for n, p in enumerate(places)]
-        tree = ci.tree_of(records, [p["key"] for p in places])
+        tree = ci.tree_of(records, [p["keys"] for p in places])
         self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("formentor"), tree.lookup("wp2")), (0, 1, 1))
 
     def test_as_the_device_builds_it(self):

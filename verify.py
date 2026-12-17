@@ -347,7 +347,7 @@ def check_collections(definitions, data_set, files, folder):
             continue
 
         _, expected, places = collections_osm.waypoints(collection, snapshot)
-        names = [p["key"] for p in places]
+        names = [p["keys"] for p in places]
 
         if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
             problems.append(f"{collection.file}: the header counts {header.num_slots} slots, {header.num_deleted} "
@@ -358,7 +358,7 @@ def check_collections(definitions, data_set, files, folder):
         for slot, record in enumerate(records):
             location = collections_osm.location_of(record.latitude, record.longitude)
             what = f"{collection.file} slot {slot} ({record.name})"
-            key = names[slot] if slot < len(names) else ""
+            key = names[slot][0] if slot < len(names) else ""
 
             if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
                 problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
@@ -387,7 +387,7 @@ def check_collections(definitions, data_set, files, folder):
         if (index_header, vertices) != (expected_header, expected_vertices):
             problems.append(f"{collection.index}: not the index the waypoints give")
 
-        lost = [r.name for r, key in zip(records, names) if tree.lookup(key) != r.slot or
+        lost = [r.name for r, keys in zip(records, names) if any(tree.lookup(k) != r.slot for k in keys) or
                 tree.lookup(f"WP{r.number}") != r.slot]
 
         if lost:
