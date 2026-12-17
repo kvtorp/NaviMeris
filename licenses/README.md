@@ -34,7 +34,7 @@ Made into the card files, which carry what the device needs of it:
   through the CDS, Strasbourg (catalogue I/239).
 
 - **OpenStreetMap**, © OpenStreetMap contributors, under the Open Database License (ODbL 1.0,
-  https://opendatacommons.org/licenses/odbl/1-0/), through the Overpass API: the lighthouses and lights of the
+  https://opendatacommons.org/licenses/odbl/1-0/), through QLever (University of Freiburg): the lighthouses and lights of the
   collections. A collection is a derived database of OpenStreetMap, and is offered under the ODbL, with this
   attribution; the device must say where it comes from wherever it shows one.
 
