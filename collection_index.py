@@ -2,7 +2,8 @@
 The name index of a collection (NaviFication formats/background_index.toml): the device's autocomplete index (NaviPuter
 lib/2_index, info/autocomplete-tree.md), made here, as it is large. Built as the device builds the index of its own
 waypoints (WaypointIndexFile::addAll): the waypoints in slot order, each by its name, then by WP<number>, each leading
-to its slot; so that the device, rebuilding it from the collection as the last resort, makes the same file.
+to its slot. A name is indexed by its own words (collections_osm.own_name), as the word lists of NaviFication say:
+the device does not have them, so a rebuild there, the last resort, would index the names as they are shown.
 
 A vertex is the place between two characters of a name. Its edges lead on by the next character, 39 of them: a to z
 without case, 0 to 9, - / and . (Index::getIndexEdge); 0 for none, as the root, vertex 0, is never led to. A name
@@ -74,8 +75,13 @@ class Tree:
         return self.values[vertex]
 
 
-def tree_of(records):
-    """The tree of a collection's waypoints, as the device adds them."""
+def tree_of(records, collection):
+    """
+    The tree of a collection's waypoints, as the device adds them, each name by its own words (name_key: "Cabo de
+    Formentor" as formentorcabo), and by its number
+    """
+    from collections_osm import own_name
+
     tree = Tree()
 
     for record in records:
@@ -83,16 +89,16 @@ def tree_of(records):
             continue
 
         if not record.route_only:
-            tree.add(record.name, record.slot)
+            tree.add(own_name(record.name, collection), record.slot)
 
         tree.add(f"WP{record.number}", record.slot)
 
     return tree
 
 
-def index(records):
+def index(records, collection):
     """The header and the records of the collection's index file."""
-    tree = tree_of(records)
+    tree = tree_of(records, collection)
     header = LAYOUT.new_header(vertex_count=len(tree.parents), match_count=tree.matches)
     vertices = [LAYOUT.record(vertex=n, parent=tree.parents[n], flags=0 if tree.values[n] is None else 1,
                               value=tree.values[n] or 0, next=tuple(tree.next[n]))

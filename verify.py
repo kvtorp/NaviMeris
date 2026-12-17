@@ -357,7 +357,7 @@ def check_collections(definitions, data_set, files, folder):
         for slot, record in enumerate(records):
             location = collections_osm.location_of(record.latitude, record.longitude)
             what = f"{collection.file} slot {slot} ({record.name})"
-            key = collections_osm.index_key(record.name)
+            key = collections_osm.name_key(record.name, collection)
 
             if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
                 problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
@@ -380,13 +380,14 @@ def check_collections(definitions, data_set, files, folder):
         if records != expected:
             problems.append(f"{collection.file}: not what the snapshot {os.path.basename(snapshot)} gives")
 
-        expected_header, expected_vertices = collection_index.index(records)
-        tree = collection_index.tree_of(records)
+        expected_header, expected_vertices = collection_index.index(records, collection)
+        tree = collection_index.tree_of(records, collection)
 
         if (index_header, vertices) != (expected_header, expected_vertices):
             problems.append(f"{collection.index}: not the index the waypoints give")
 
-        lost = [r.name for r in records if tree.lookup(r.name) != r.slot or tree.lookup(f"WP{r.number}") != r.slot]
+        lost = [r.name for r in records if tree.lookup(collections_osm.own_name(r.name, collection)) != r.slot or
+                tree.lookup(f"WP{r.number}") != r.slot]
 
         if lost:
             problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")

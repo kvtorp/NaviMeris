@@ -17,8 +17,9 @@ Aero. Where the description is longer than the field, the height goes first, the
 is left is cut. The Admiralty number of the light (seamark:light:reference) closes the description when it fits.
 
 Names are made ASCII (unidecode), as the device shows them: the seamark name first, then the English name, then the
-name. The words for lighthouse (name_words) are taken out, as the collection says it already, with the small word
-after one ("Faro de Vidio" is Vidio); a place left without a name is called by its Admiralty number, or by its
+name. They are found by what is their own, whatever the language: the words for lighthouse (name_words), which the
+collection says already, and the small words (filler_words) are taken out, and the words for a kind of place
+(place_words) put after the rest: "Cabo de Formentor" is Formentor Cabo, "Far de Isla Tarifa" Tarifa Isla; a place left without a name is called by its Admiralty number, or by its
 position in whole degrees, Light 54N132W, so that Find reaches it there. A place with no name, no number and no
 character is left out: nothing tells what or which it is, and it is often a building mapped from above. Names
 are made unique as the device makes the navigator's, Vidio-2 after Vidio, against the names and the WP<number> keys
@@ -38,10 +39,6 @@ from navification.location_hash import location_hash
 
 LAYOUT = LAYOUTS["background_waypoints"]
 NAME_LENGTH = 16
-
-# The small words that follow a word for lighthouse at the start of a name, taken out with it: Faro de Vidio
-SMALL_WORDS = {"de", "di", "del", "dell", "della", "dello", "dei", "des", "du", "d", "of", "the", "la", "le", "el",
-               "da", "do", "dos", "das", "tis", "tou", "ton", "tes", "van", "von", "der", "na", "u", "w", "i", "e"}
 
 # The names the device keeps for its places (waypoint_library.cpp): never a collection's
 RESERVED_NAMES = ("ORIGIN", "DESTINATION", "FIX")
@@ -148,37 +145,61 @@ def describe(lights, reference):
 
 
 def folded(word):
-    """A word as name_words are compared: ASCII, lower case, no apostrophe."""
+    """A word as the word lists are compared: ASCII, lower case, no apostrophe."""
     return unidecode(word).lower().strip("'’")
 
 
-def without_lighthouse(name, words):
-    """
-    The name without the words for lighthouse: one at the start, with the small word after it, and one at the end.
-    A word glued to the next by an apostrophe, as Far d'Alcanada, counts as two.
-    """
-    tokens = re.sub(r"(\w)['’](\w)", r"\1' \2", name).split()
-    known = {folded(w) for w in words}
+def words_of(name):
+    """The words of a name; a word glued to the next by an apostrophe, as d'Alcanada, counts as two."""
+    return re.sub(r"(\w)['’](\w)", r"\1' \2", name).split()
 
-    if len(tokens) > 1 and folded(tokens[0]) in known:
+
+def without_lighthouse(name, collection):
+    """
+    The name as shown: without a word for lighthouse at the start, with the small word after it, and at the end, as
+    the collection says it already ("Faro de Vidio" is Vidio). "" when nothing else is left.
+    """
+    tokens = words_of(name)
+    lighthouse = {folded(w) for w in collection.name_words} if collection else set()
+    filler = {folded(w) for w in collection.filler_words} if collection else set()
+
+    if len(tokens) > 1 and folded(tokens[0]) in lighthouse:
         tokens = tokens[1:]
 
-        if len(tokens) > 1 and folded(tokens[0]) in SMALL_WORDS:
+        if len(tokens) > 1 and folded(tokens[0]) in filler:
             tokens = tokens[1:]
 
-    if len(tokens) > 1 and folded(tokens[-1]) in known:
+    if len(tokens) > 1 and folded(tokens[-1]) in lighthouse:
         tokens = tokens[:-1]
 
     text = " ".join(tokens).replace("' ", "'")
-    return "" if folded(text) in known else text
+    return "" if folded(text) in lighthouse else text
 
 
-def ascii_name(tags, words=()):
-    """The place's name, ASCII, without the words for lighthouse, at most the field's length; "" for none."""
+def own_name(name, collection):
+    """
+    The name by what is its own, as the index holds it (the user, 2026-12-17: the name shown is what is on file, as
+    in an encyclopedia; the indexing is what matters): the words for lighthouse and the small words taken out wherever
+    they are, the words for a kind of place put after the rest, in their order. "Cabo de Formentor" is found as
+    Formentor Cabo, "Far de Isla Tarifa" as Tarifa Isla. The name itself when nothing of its own is left.
+    """
+    tokens = words_of(name)
+    lighthouse = {folded(w) for w in collection.name_words} if collection else set()
+    filler = {folded(w) for w in collection.filler_words} if collection else set()
+    place = {folded(w) for w in collection.place_words} if collection else set()
+    kept = [w for w in tokens if folded(w) not in lighthouse and folded(w) not in filler]
+    own = [w for w in kept if folded(w) not in place]
+    kinds = [w for w in kept if folded(w) in place]
+    text = " ".join(own + kinds).replace("' ", "'")
+    return text if index_key(text) else name
+
+
+def ascii_name(tags, collection=None):
+    """The place's name, ASCII, as shown (without_lighthouse), at most the field's length; "" for none."""
     for key in ("seamark:name", "name:en", "name", "int_name"):
         name = unidecode(tags.get(key, "")).strip()
-        name = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7e]", "", name))
-        name = without_lighthouse(name, words)
+        name = re.sub(r"\s+", " ", re.sub(r"[^ -~]", "", name))
+        name = without_lighthouse(name, collection)
 
         if name:
             return name[:NAME_LENGTH].rstrip()
@@ -256,11 +277,10 @@ def places_of(collection, elements):
     the group has no other; nothing for a group of buildings without a light.
     """
     places = []
-    words = collection.name_words
 
     for group in groups([e for e in elements if taken(collection, e)], collection.same_place):
         group.sort(key=lambda e: (e["type"] != "node", e["id"]))
-        names = [ascii_name(e["tags"], words) for e in group if ascii_name(e["tags"], words)]
+        names = [ascii_name(e["tags"], collection) for e in group if ascii_name(e["tags"], collection)]
         references = [reference_of(e["tags"]) for e in group if reference_of(e["tags"])]
         lit = [e for e in group if lights_of(e["tags"])]
         seamarks = [e for e in group if e["tags"].get("seamark:type", "") in collection.seamark_types]
@@ -282,7 +302,7 @@ def places_of(collection, elements):
             if description in seen:
                 continue
 
-            name = ascii_name(element["tags"], words) or (names[0] if names else "") or reference
+            name = ascii_name(element["tags"], collection) or (names[0] if names else "") or reference
 
             # Nothing to know it by but that it is a light: no name, no number, no character. Often a building mapped
             # from above, in doubt; it could be found by nothing, nor told from another
@@ -311,26 +331,31 @@ def index_key(text):
     return "".join(c.lower() for c in text[:NAME_LENGTH] if c.isascii() and (c.isalnum() or c in "-/."))
 
 
-def unique_names(places):
+def name_key(name, collection):
+    """The key a name is indexed by: its own words (own_name), as the device's index holds them."""
+    return index_key(own_name(name, collection))
+
+
+def unique_names(places, collection=None):
     """
-    Each place's name made unique as the device makes a waypoint's (WaypointLibrary::uniqueName): against the names
-    before it, the WP<number> keys of all and the places' reserved names, as the index sees them; -2, -3 ... added,
-    the name cut short where it must. A name the index cannot hold becomes the number's.
+    Each place's name made unique as the device makes a waypoint's (WaypointLibrary::uniqueName), by its key in the
+    index (name_key): against the keys before it, the WP<number> keys of all and the places' reserved names; -2, -3 ...
+    added to the name, cut short where it must. A name the index cannot hold becomes the number's.
     """
     taken_keys = {index_key(f"WP{n + 1}") for n in range(len(places))} | {index_key(r) for r in RESERVED_NAMES}
 
     for number, place in enumerate(places, start=1):
-        given = place["name"] if index_key(place["name"]) else f"WP{number}"
+        given = place["name"] if name_key(place["name"], collection) else f"WP{number}"
         name = given
         suffix = 2
 
-        while index_key(name) in taken_keys and name != f"WP{number}":
+        while name_key(name, collection) in taken_keys and name != f"WP{number}":
             ending = f"-{suffix}"
             name = given[:NAME_LENGTH - len(ending)] + ending
             suffix += 1
 
         place["name"] = name
-        taken_keys.add(index_key(name))
+        taken_keys.add(name_key(name, collection))
 
     return places
 
@@ -342,7 +367,7 @@ def read_snapshot(path):
 
 def waypoints(collection, snapshot_path):
     """The header and the records of the collection's waypoint file, and its places, for the checks."""
-    places = unique_names(places_of(collection, read_snapshot(snapshot_path)))
+    places = unique_names(places_of(collection, read_snapshot(snapshot_path)), collection)
     header = LAYOUT.new_header(num_slots=len(places), num_deleted=0, next_number=len(places) + 1,
                                write_mark_device_high=0, write_mark_device_low=0, write_mark_boot=0)
     records = []

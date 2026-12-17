@@ -86,7 +86,7 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
         snapshot = keep_snapshot(snapshot_path(collection.source, definitions), sources_folder)
         made = collections_osm.waypoints(collection, snapshot)[:2]
         files.append((layouts[collection.name], lambda m=made: m))
-        files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1])))
+        files.append((layouts[collection.name + "_index"], lambda m=made, c=collection: collection_index.index(m[1], c)))
 
     for layout, contents in files:
         started = time.monotonic()

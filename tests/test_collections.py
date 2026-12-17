@@ -60,19 +60,27 @@ class Descriptions(unittest.TestCase):
 
 class Names(unittest.TestCase):
 
-    def test_the_words_for_lighthouse_are_taken_out(self):
-        words = LIGHTS.name_words
-        self.assertEqual(co.without_lighthouse("Faro de Vidio", words), "Vidio")
-        self.assertEqual(co.without_lighthouse("Far d'Alcanada", words), "Alcanada")
-        self.assertEqual(co.without_lighthouse("Cabo Trafalgar Lighthouse", words), "Cabo Trafalgar")
-        self.assertEqual(co.without_lighthouse("Pharos Souniou", words), "Souniou")
-        self.assertEqual(co.without_lighthouse("Leuchtturm Roter Sand", words), "Roter Sand")
-        self.assertEqual(co.without_lighthouse("Faro", words), "")
-        self.assertEqual(co.without_lighthouse("Isola del Faro", words), "Isola del")
+    def test_names_shown_as_on_file_without_the_lighthouse(self):
+        shown = lambda name: co.without_lighthouse(name, LIGHTS)
+        self.assertEqual(shown("Faro de Vidio"), "Vidio")
+        self.assertEqual(shown("Far d'Alcanada"), "Alcanada")
+        self.assertEqual(shown("Cabo de Formentor"), "Cabo de Formentor")
+        self.assertEqual(shown("Cabo Trafalgar Lighthouse"), "Cabo Trafalgar")
+        self.assertEqual(shown("Faro"), "")
+
+    def test_names_indexed_by_what_is_their_own(self):
+        own = lambda name: co.own_name(name, LIGHTS)
+        self.assertEqual(own("Cabo de Formentor"), "Formentor Cabo")
+        self.assertEqual(own("Far de Isla Tarifa"), "Tarifa Isla")
+        self.assertEqual(own("Isola del Faro"), "Isola")
+        self.assertEqual(own("Sant'Antioco"), "Sant'Antioco")
+        self.assertEqual(own("Bishop Rock"), "Bishop Rock")
+        self.assertEqual(own("de la"), "de la")
+        self.assertEqual(co.name_key("Cabo de Formentor", LIGHTS), "formentorcabo")
 
     def test_names_unique_as_the_index_sees_them(self):
         places = [{"name": n} for n in ("Vidio", "VIDIO", "Vidio-2", "WP1", "Origin", "Sixteen letters!", "Sixteen letters?")]
-        self.assertEqual([p["name"] for p in co.unique_names(places)],
+        self.assertEqual([p["name"] for p in co.unique_names(places, LIGHTS)],
                          ["Vidio", "VIDIO-2", "Vidio-2-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
 
     def test_a_light_without_a_name_is_named_by_its_position(self):
@@ -123,6 +131,16 @@ class Places(unittest.TestCase):
 
 
 class Index(unittest.TestCase):
+
+    def test_a_name_by_its_own_words(self):
+        record = co.LAYOUT.record(slot=0, number=1, name="Cabo de Formentor", description="", location_hash="",
+                                  latitude=0.0, longitude=0.0, location=(1.0, 0.0, 0.0), provenance=5, deleted=0,
+                                  route_only=0, creator_device_high=0, creator_device_low=0, creator_boot=0,
+                                  creator_sequence=1, version=1, changed_device_high=0, changed_device_low=0,
+                                  changed_boot=0)
+        tree = ci.tree_of([record], LIGHTS)
+        self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("wp1"), tree.lookup("cabodeformentor")),
+                         (0, 0, None))
 
     def test_as_the_device_builds_it(self):
         tree = ci.Tree()
