@@ -12,7 +12,8 @@ copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the proj
 The source files, the JPL kernels and Hipparcos, come from the NaviFication source cache, downloaded the first time.
 A collection's snapshot of OpenStreetMap is taken afresh, or the latest in the cache when QLever cannot be reached, and
 kept beside the set in FOLDER/sources: the set is checked against it. So is its snapshot of Wikidata, the lights of
-the map's lighthouses that show none on the map, taken after it.
+the map's lighthouses that show none on the map, taken after it. The collections go into FOLDER/licenses too, as CSV,
+with the attribution and the ODbL's text, as the licence asks of a derived database given out.
 Every run starts by cleaning away the card files of an earlier one in FOLDER (cardfiles.clean). The files are checked
 when made (verify.py); if any check fails, or the run stops on an error, the files are cleaned away too, so that only
 a set that checks out is ever left in FOLDER.
@@ -56,6 +57,70 @@ def keep_snapshot(path, folder):
     return target
 
 
+LICENCE_README = """{file} and {csv}: {count} lights of the world, made by NaviMeris
+(https://github.com/kvtorp/NaviMeris) from these snapshots of the map and of Wikidata:
+
+    {snapshots}
+
+{csv} is the same database as {file}, in CSV, UTF-8, one light a line: its waypoint number, name, light
+characteristic (the charts' compact form), Admiralty number, latitude and longitude (WGS 84, degrees), location
+hash, where its light came from (map or wikidata), its OpenStreetMap element and Wikidata item, and the names it is
+found by.
+
+Map data (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright. The map's data is available under
+the Open Database License (ODbL 1.0), in odbl-1.0.txt here and at https://opendatacommons.org/licenses/odbl/1-0/.
+{file}, {index} and {csv} are derived databases of it, and are offered under the same licence.
+
+The lights of {borrowed} lighthouses that show none on the map are from Wikidata (https://www.wikidata.org), under
+CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/.
+"""
+
+
+def clean_licences(folder, definitions):
+    """
+    The files a run writes into the licences folder removed: the CSV of each collection, the README, the ODbL's text;
+    then the folder, if left empty. Nothing else there is touched. Returns how many were removed.
+    """
+    removed = 0
+
+    for name in ["README.txt", "odbl-1.0.txt"] + [f"{c.name}.csv" for c in definitions.collections]:
+        path = os.path.join(folder, name)
+
+        if os.path.exists(path):
+            os.remove(path)
+            removed += 1
+
+    if os.path.isdir(folder) and not os.listdir(folder):
+        os.rmdir(folder)
+
+    return removed
+
+
+def write_licences(folder, collection, records, places, snapshots):
+    """
+    The collection as CSV beside the set, with the attribution and the ODbL's text: what the licence asks of a
+    derived database given out, on the card with it (the user, 2026-12-18).
+    """
+    import shutil
+    import collections_osm
+
+    os.makedirs(folder, exist_ok=True)
+    csv_name = f"{collection.name}.csv"
+
+    with open(os.path.join(folder, csv_name), "w", encoding="utf-8", newline="") as out:
+        out.write(collections_osm.csv_text(records, places))
+
+    readme = LICENCE_README.format(file=collection.file, index=collection.index, csv=csv_name, count=len(records),
+                                   snapshots="\n    ".join(os.path.basename(s) for s in snapshots if s),
+                                   borrowed=sum(1 for p in places if p["light_from"] == "wikidata"))
+
+    with open(os.path.join(folder, "README.txt"), "w", encoding="utf-8", newline="\n") as out:
+        out.write(readme)
+
+    shutil.copyfile(os.path.join(HERE, "licenses", "odbl-1.0.txt"), os.path.join(folder, "odbl-1.0.txt"))
+    print(f"Licences  {csv_name}, README.txt and odbl-1.0.txt in {folder}")
+
+
 def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, sources_folder):
     """
     Writes the five card files of the data set into each of its copy folders, one file after the other, and the
@@ -93,6 +158,8 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
         lights = keep_snapshot(snapshot_path(collection.light_source, definitions, map_snapshot=snapshot),
                                sources_folder) if collection.light_source else None
         made = collections_osm.waypoints(collection, snapshot, lights)
+        write_licences(verify.licences_folder(os.path.dirname(sources_folder)), collection, made[1], made[2],
+                       [snapshot, lights])
         files.append((layouts[collection.name], lambda m=made: m[:2]))
         files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
 
@@ -141,7 +208,7 @@ def main(arguments):
 
     # Every collection's file cleaned away, carried by the set or not, so that none of an earlier run is left
     made_here = {**DATA_LAYOUTS, **verify.collection_layouts(definitions)}
-    removed = cardfiles.clean(folder, made_here)
+    removed = cardfiles.clean(folder, made_here) + clean_licences(verify.licences_folder(folder), definitions)
     print(f"Clean     {removed} files of an earlier run removed")
 
     for copy_folder in folders + header_folders:
@@ -156,7 +223,7 @@ def main(arguments):
             verified = verify.check(definitions, data_set, folder, kernel, moons_kernel)
     finally:
         if not verified:
-            removed = cardfiles.clean(folder, made_here)
+            removed = cardfiles.clean(folder, made_here) + clean_licences(verify.licences_folder(folder), definitions)
             print(f"Clean     the set does not check out: its {removed} files removed")
 
     return 0 if verified else 1

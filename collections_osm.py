@@ -27,6 +27,8 @@ both, so that the index finds each. The places are numbered in the order of thei
 the coasts, and those without one after them, west to east. Each has its location hash (navification.location_hash).
 """
 
+import csv
+import io
 import json
 import math
 import re
@@ -434,6 +436,7 @@ def places_of(collection, elements, borrowed=None):
             places.append({"name": name, "names": found_by, "description": description, "reference": reference,
                            "latitude": element["lat"], "longitude": element["lon"],
                            "osm": f"{element['type']}/{element['id']}",
+                           "wikidata": element["tags"].get("wikidata", ""),
                            "light_from": "wikidata" if from_wikidata else "map"})
 
     places.sort(key=lambda p: (reference_key(p["reference"]) is None, reference_key(p["reference"]) or ("", 0),
@@ -527,3 +530,28 @@ def waypoints(collection, snapshot_path, lights_path=None):
                                      changed_device_low=0, changed_boot=0))
 
     return header, records, places
+
+
+# ************** The collection as a table, for the licences
+
+# The columns of a collection's CSV: the waypoint file's fields a navigator reads, and where each place came from
+CSV_COLUMNS = ("number", "name", "light", "admiralty", "latitude", "longitude", "location_hash", "light_from", "osm",
+               "wikidata", "found_by")
+
+
+def csv_text(records, places):
+    """
+    The collection as CSV, UTF-8, a header line and a place a line, in the order of its slots: the database the
+    waypoint file is made of, in a form any program reads, as the ODbL asks of a derived database (the user,
+    2026-12-18). found_by: the names it is found by, ";" between them.
+    """
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(CSV_COLUMNS)
+
+    for record, place in zip(records, places):
+        writer.writerow([record.number, record.name, record.description, place["reference"],
+                         f"{record.latitude:.7f}", f"{record.longitude:.7f}", record.location_hash,
+                         place["light_from"], place["osm"], place["wikidata"], ";".join(place["names"])])
+
+    return out.getvalue()

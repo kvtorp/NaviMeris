@@ -147,6 +147,31 @@ class WikidataLights(unittest.TestCase):
         self.assertEqual(co.wikidata_light(dict(self.SPARTEL, ended=True)), [])
 
 
+class Table(unittest.TestCase):
+
+    def test_the_collection_as_csv(self):
+        # The database of the waypoint file, for the ODbL: a header line, then each place with where it came from
+        import csv
+        import io
+        building = element(1, 35.791, -5.9237, man_made="lighthouse", name="Cap Spartel", wikidata="Q38217997")
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot, lights = os.path.join(folder, "map.json"), os.path.join(folder, "lights.json")
+
+            for path, contents in ((snapshot, [building]), (lights, [WikidataLights.SPARTEL])):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(contents, f)
+
+            _, records, places = co.waypoints(LIGHTS, snapshot, lights)
+
+        rows = list(csv.reader(io.StringIO(co.csv_text(records, places))))
+        self.assertEqual(tuple(rows[0]), co.CSV_COLUMNS)
+        self.assertEqual(rows[1][:4], ["1", "Cap Spartel", "Fl(4)W.20s95m30/23M D2510", "D2510"])
+        self.assertEqual(rows[1][7:10], ["wikidata", "node/1", "Q38217997"])
+
+
 class Places(unittest.TestCase):
 
     def test_a_building_and_its_light_are_one(self):

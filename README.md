@@ -67,7 +67,10 @@ lighthouse the map shows no light for takes the light of its Wikidata item, wher
 items are a second snapshot, taken from Wikidata after the map's and kept beside it too. Wikidata is CC0.
 
 The map data is © OpenStreetMap contributors, under the Open Database License (ODbL 1.0); a collection made from it is
-a derived database, offered under the same licence.
+a derived database, offered under the same licence. So every run writes the collection as CSV into `licenses/` beside the set, as
+`lights.csv`, with a `README.txt` of the attribution and sources and the ODbL's text, to go on the card with it: the
+derived database in a form any program reads, as the licence asks. The check of the set compares the CSV with
+`lights.bin`.
 
 ## Licence
 

@@ -316,6 +316,11 @@ def sources_folder(folder):
     return os.path.join(folder, "sources")
 
 
+def licences_folder(folder):
+    """Where the licences of the set's collections go, beside its copies: their CSV, attribution and licence texts."""
+    return os.path.join(folder, "licenses")
+
+
 def kept_snapshot(folder, source):
     """The snapshot of source kept beside the set in folder; None if there is none."""
     import re
@@ -399,6 +404,15 @@ def check_collections(definitions, data_set, files, folder):
 
         if lost:
             problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
+
+        csv_path = os.path.join(licences_folder(folder), f"{collection.name}.csv")
+
+        if not os.path.exists(csv_path):
+            problems.append(f"{collection.name}.csv: not beside the set in {licences_folder(folder)}")
+        else:
+            with open(csv_path, encoding="utf-8", newline="") as f:
+                if f.read() != collections_osm.csv_text(records, places):
+                    problems.append(f"{collection.name}.csv: not the waypoints of {collection.file}")
 
         described = sum(1 for r in records if r.description)
         borrowed = sum(1 for p in places if p["light_from"] == "wikidata")
