@@ -1,23 +1,29 @@
 """
-A collection (NaviFication decisions/collections.toml): the lights of an area, made from a snapshot of OpenStreetMap
-into a waypoint file, in the waypoints layout, as the device reads the navigator's own.
+A collection (NaviFication decisions/collections.toml): the lights of the world, or of an area, made from a snapshot
+of OpenStreetMap into a background waypoints file, in the waypoints layout, as the device reads the navigator's own;
+the index of their names is made from it by collection_index.py.
 
-The places are the snapshot's elements inside the collection's area. A building (man_made=lighthouse) and a light that
-are nearer than same_place metres are one place, and so are two elements that describe the same light: what is left
-of a group is each distinct light in it, the building's name lent to a light that has none. A building that carries
-no light is kept as a landmark, its description empty, if it has a name, or the collection takes nameless ones.
+The places are what shows a light (the user, 2026-12-17: "only stuff that actually has lights on"). A building
+(man_made=lighthouse) and a light nearer than same_place metres are one place, and so are two elements that describe
+the same light: what is left of a group is each distinct light in it, the building's name lent to a light that has
+none. A building without a light is left out, named or not, and so is an extinguished light; a seamark light whose
+character the map does not know is still a light, kept without a description.
 
-A waypoint's description is the light's character as charts and light lists abbreviate it (IHO INT 1, the Admiralty
-List of Lights), with spaces, as the small screen reads it: Fl(2)W 12s 35m 15M, a group flashing two, white, every 12
-seconds, 35 metres above the sea, seen 15 nautical miles. Sectors of one character run their colours together in the
-order W R G and their ranges likewise: Fl(3)WRG 15s 28m 22/18/17M. Lights of different characters on one place are
-joined by " + ". An aero light is marked Aero, an extinguished one Unlit. Where the description is longer than the
-field, the height goes first, then the ranges, then the period; what is left is cut. The Admiralty number of the light
-(seamark:light:reference) closes the description when it fits.
+A waypoint's description is the light's character in the compact form of the charts (IHO INT 1, the Admiralty List of
+Lights): Fl(2)W.12s35m15M, a group flashing two, white, every 12 seconds, 35 metres above the sea, seen 15 nautical
+miles. Sectors of one character run their colours together in the order W R G and their ranges likewise:
+Fl(3)WRG.15s28m22/18/17M. Lights of different characters on one place are joined by " + ". An aero light is marked
+Aero. Where the description is longer than the field, the height goes first, then the ranges, then the period; what
+is left is cut. The Admiralty number of the light (seamark:light:reference) closes the description when it fits.
 
 Names are made ASCII (unidecode), as the device shows them: the seamark name first, then the English name, then the
-name; a place with none is called by its Admiralty number, or Light. The places are numbered in the order of their
-Admiralty numbers, which run along the coasts, and those without one after them, west to east.
+name. The words for lighthouse (name_words) are taken out, as the collection says it already, with the small word
+after one ("Faro de Vidio" is Vidio); a place left without a name is called by its Admiralty number, or by its
+position in whole degrees, Light 54N132W, so that Find reaches it there. A place with no name, no number and no
+character is left out: nothing tells what or which it is, and it is often a building mapped from above. Names
+are made unique as the device makes the navigator's, Vidio-2 after Vidio, against the names and the WP<number> keys
+both, so that the index finds each. The places are numbered in the order of their Admiralty numbers, which run along
+the coasts, and those without one after them, west to east. Each has its location hash (navification.location_hash).
 """
 
 import json
@@ -26,10 +32,19 @@ import re
 
 from unidecode import unidecode
 
-from generated.formats import LAYOUTS, WAYPOINTS_DESCRIPTION_LENGTH, WAYPOINTS_PROVENANCE_COLLECTION
+from generated.formats import (BACKGROUND_WAYPOINTS_DESCRIPTION_LENGTH as DESCRIPTION_LENGTH,
+                               BACKGROUND_WAYPOINTS_PROVENANCE_COLLECTION as PROVENANCE_COLLECTION, LAYOUTS)
+from navification.location_hash import location_hash
 
-LAYOUT = LAYOUTS["waypoints"]
+LAYOUT = LAYOUTS["background_waypoints"]
 NAME_LENGTH = 16
+
+# The small words that follow a word for lighthouse at the start of a name, taken out with it: Faro de Vidio
+SMALL_WORDS = {"de", "di", "del", "dell", "della", "dello", "dei", "des", "du", "d", "of", "the", "la", "le", "el",
+               "da", "do", "dos", "das", "tis", "tou", "ton", "tes", "van", "von", "der", "na", "u", "w", "i", "e"}
+
+# The names the device keeps for its places (waypoint_library.cpp): never a collection's
+RESERVED_NAMES = ("ORIGIN", "DESTINATION", "FIX")
 EARTH_RADIUS = 6371008.8                # metres, the mean radius: for "same place" only
 WGS84_FLATTENING = 1 / 298.257223563
 
@@ -99,10 +114,8 @@ def colours_text(colours):
     return "".join(c for c in COLOUR_ORDER if c in codes)
 
 
-def describe(lights, reference, unlit):
-    """
-    The description of a place's lights, at most the field's length, as the module's docstring tells; "" for none.
-    """
+def describe(lights, reference):
+    """The description of a place's lights, at most the field's length, as the module's docstring tells; "" for none."""
     patterns = {}
 
     for light in lights:
@@ -116,30 +129,56 @@ def describe(lights, reference, unlit):
         parts = []
 
         for (character, period_text, category), pattern in patterns.items():
-            words = ["Aero"] if "aero" in category else []
-            words.append(character + colours_text(pattern["colours"]))
-            words += [f"{period_text}s"] if period and period_text else []
-            words += [f"{max(pattern['heights'], key=float)}m"] if height and pattern["heights"] else []
             distinct = sorted(set(pattern["ranges"]), key=float, reverse=True)
-            words += ["/".join(distinct) + "M"] if ranges and distinct else []
-            parts.append(" ".join(words))
+            rest = (f"{period_text}s" if period and period_text else "") + \
+                   (f"{max(pattern['heights'], key=float)}m" if height and pattern["heights"] else "") + \
+                   ("/".join(distinct) + "M" if ranges and distinct else "")
+            light = character + colours_text(pattern["colours"]) + ("." + rest if rest else "")
+            parts.append(("Aero " if "aero" in category else "") + light)
 
-        return ("Unlit " if unlit else "") + " + ".join(parts)
+        return " + ".join(parts)
 
     if not patterns:
-        return "Unlit" if unlit else ""
+        return ""
 
-    length = WAYPOINTS_DESCRIPTION_LENGTH
     candidates = [text(True, True, True), text(False, True, True), text(False, False, True), text(False, False, False)]
-    best = next((c for c in candidates if len(c) <= length), candidates[-1][:length])
+    best = next((c for c in candidates if len(c) <= DESCRIPTION_LENGTH), candidates[-1][:DESCRIPTION_LENGTH])
     closing = f" {reference}" if reference else ""
-    return best + closing if len(best + closing) <= length else best
+    return best + closing if len(best + closing) <= DESCRIPTION_LENGTH else best
 
 
-def ascii_name(tags):
+def folded(word):
+    """A word as name_words are compared: ASCII, lower case, no apostrophe."""
+    return unidecode(word).lower().strip("'’")
+
+
+def without_lighthouse(name, words):
+    """
+    The name without the words for lighthouse: one at the start, with the small word after it, and one at the end.
+    A word glued to the next by an apostrophe, as Far d'Alcanada, counts as two.
+    """
+    tokens = re.sub(r"(\w)['’](\w)", r"\1' \2", name).split()
+    known = {folded(w) for w in words}
+
+    if len(tokens) > 1 and folded(tokens[0]) in known:
+        tokens = tokens[1:]
+
+        if len(tokens) > 1 and folded(tokens[0]) in SMALL_WORDS:
+            tokens = tokens[1:]
+
+    if len(tokens) > 1 and folded(tokens[-1]) in known:
+        tokens = tokens[:-1]
+
+    text = " ".join(tokens).replace("' ", "'")
+    return "" if folded(text) in known else text
+
+
+def ascii_name(tags, words=()):
+    """The place's name, ASCII, without the words for lighthouse, at most the field's length; "" for none."""
     for key in ("seamark:name", "name:en", "name", "int_name"):
         name = unidecode(tags.get(key, "")).strip()
         name = re.sub(r"\s+", " ", re.sub(r"[^\x20-\x7e]", "", name))
+        name = without_lighthouse(name, words)
 
         if name:
             return name[:NAME_LENGTH].rstrip()
@@ -160,6 +199,7 @@ def reference_key(reference):
 
 
 def unlit(tags):
+    """An extinguished light, or one marked out of use: not shown."""
     return bool(re.search(r"extinguished|unlit|disused", tags.get("seamark:status", "") +
                           tags.get("seamark:light:status", "")))
 
@@ -170,7 +210,7 @@ def taken(collection, element):
     tags = element.get("tags", {})
     kind = tags.get("seamark:type", "") in collection.seamark_types
     structure = collection.structures and tags.get("man_made") == "lighthouse"
-    gone = any(tags.get(k) == "yes" for k in ("disused", "abandoned", "ruins", "demolished"))
+    gone = any(tags.get(k) == "yes" for k in ("disused", "abandoned", "ruins", "demolished")) or unlit(tags)
     placed = element.get("lat") is not None and element.get("lon") is not None
     return (kind or structure) and not gone and placed and collection.contains(element["lat"], element["lon"])
 
@@ -211,39 +251,87 @@ def groups(elements, same_place):
 
 
 def places_of(collection, elements):
-    """The places of the collection: each distinct light of a group, or the building alone, as dicts."""
+    """
+    The places of the collection, as dicts: each distinct light of a group; a seamark light without a character where
+    the group has no other; nothing for a group of buildings without a light.
+    """
     places = []
+    words = collection.name_words
 
     for group in groups([e for e in elements if taken(collection, e)], collection.same_place):
         group.sort(key=lambda e: (e["type"] != "node", e["id"]))
-        names = [ascii_name(e["tags"]) for e in group if ascii_name(e["tags"])]
+        names = [ascii_name(e["tags"], words) for e in group if ascii_name(e["tags"], words)]
         references = [reference_of(e["tags"]) for e in group if reference_of(e["tags"])]
         lit = [e for e in group if lights_of(e["tags"])]
-        seamark = any("seamark:type" in e["tags"] for e in group)
+        seamarks = [e for e in group if e["tags"].get("seamark:type", "") in collection.seamark_types]
 
-        # A building alone, without a name or a light: nothing to know it by, unless the collection takes those too
-        if not (lit or names or seamark or collection.nameless_buildings):
+        # What shows a light: the lights with their character, else a seamark light the map knows no character for
+        shown = lit or seamarks[:1]
+
+        if not shown:
             continue
 
         seen = set()
-        # The group's Admiralty number, for a light or building without its own, where only one light can be meant
-        lent = references[0] if references and len(lit) <= 1 else ""
+        # The group's Admiralty number, for a light without its own, where only one light can be meant
+        lent = references[0] if references and len(shown) <= 1 else ""
 
-        for element in lit or group[:1]:
+        for element in shown:
             reference = reference_of(element["tags"]) or lent
-            description = describe(lights_of(element["tags"]), reference, unlit(element["tags"]))
+            description = describe(lights_of(element["tags"]), reference)
 
             if description in seen:
                 continue
 
+            name = ascii_name(element["tags"], words) or (names[0] if names else "") or reference
+
+            # Nothing to know it by but that it is a light: no name, no number, no character. Often a building mapped
+            # from above, in doubt; it could be found by nothing, nor told from another
+            if not (name or description):
+                continue
+
             seen.add(description)
-            name = ascii_name(element["tags"]) or (names[0] if names else "") or reference or "Light"
+            name = name or position_name(element["lat"], element["lon"])
             places.append({"name": name, "description": description, "reference": reference,
                            "latitude": element["lat"], "longitude": element["lon"],
                            "osm": f"{element['type']}/{element['id']}"})
 
     places.sort(key=lambda p: (reference_key(p["reference"]) is None, reference_key(p["reference"]) or ("", 0),
                                p["longitude"], p["latitude"]))
+    return places
+
+
+def position_name(latitude, longitude):
+    """The name of a light that has none but its light: Light 54N132W, by its whole degrees, found by Find there."""
+    return (f"Light {int(abs(latitude)):d}{'N' if latitude >= 0 else 'S'}"
+            f"{int(abs(longitude)):d}{'E' if longitude >= 0 else 'W'}")
+
+
+def index_key(text):
+    """A name as the device's index holds it (Index::sanitise): letters without case, digits, - / ., the first 16."""
+    return "".join(c.lower() for c in text[:NAME_LENGTH] if c.isascii() and (c.isalnum() or c in "-/."))
+
+
+def unique_names(places):
+    """
+    Each place's name made unique as the device makes a waypoint's (WaypointLibrary::uniqueName): against the names
+    before it, the WP<number> keys of all and the places' reserved names, as the index sees them; -2, -3 ... added,
+    the name cut short where it must. A name the index cannot hold becomes the number's.
+    """
+    taken_keys = {index_key(f"WP{n + 1}") for n in range(len(places))} | {index_key(r) for r in RESERVED_NAMES}
+
+    for number, place in enumerate(places, start=1):
+        given = place["name"] if index_key(place["name"]) else f"WP{number}"
+        name = given
+        suffix = 2
+
+        while index_key(name) in taken_keys and name != f"WP{number}":
+            ending = f"-{suffix}"
+            name = given[:NAME_LENGTH - len(ending)] + ending
+            suffix += 1
+
+        place["name"] = name
+        taken_keys.add(index_key(name))
+
     return places
 
 
@@ -254,15 +342,19 @@ def read_snapshot(path):
 
 def waypoints(collection, snapshot_path):
     """The header and the records of the collection's waypoint file, and its places, for the checks."""
-    places = places_of(collection, read_snapshot(snapshot_path))
+    places = unique_names(places_of(collection, read_snapshot(snapshot_path)))
     header = LAYOUT.new_header(num_slots=len(places), num_deleted=0, next_number=len(places) + 1,
                                write_mark_device_high=0, write_mark_device_low=0, write_mark_boot=0)
-    records = [LAYOUT.record(slot=slot, number=slot + 1, name=place["name"], description=place["description"],
-                             location_hash="", latitude=place["latitude"], longitude=place["longitude"],
-                             location=location_of(place["latitude"], place["longitude"]),
-                             provenance=WAYPOINTS_PROVENANCE_COLLECTION, deleted=0, route_only=0,
-                             creator_device_high=0, creator_device_low=0, creator_boot=0,
-                             creator_sequence=(slot + 1) & 0xFFFF, version=1, changed_device_high=0,
-                             changed_device_low=0, changed_boot=0)
-               for slot, place in enumerate(places)]
+    records = []
+
+    for slot, place in enumerate(places):
+        location = location_of(place["latitude"], place["longitude"])
+        records.append(LAYOUT.record(slot=slot, number=slot + 1, name=place["name"],
+                                     description=place["description"], location_hash=location_hash(*location),
+                                     latitude=place["latitude"], longitude=place["longitude"], location=location,
+                                     provenance=PROVENANCE_COLLECTION, deleted=0, route_only=0,
+                                     creator_device_high=0, creator_device_low=0, creator_boot=0,
+                                     creator_sequence=(slot + 1) & 0xFFFF, version=1, changed_device_high=0,
+                                     changed_device_low=0, changed_boot=0))
+
     return header, records, places

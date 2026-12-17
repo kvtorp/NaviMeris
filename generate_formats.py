@@ -18,8 +18,9 @@ written only when its text changes. For each shared file it holds:
 - read_<format>(path): the header and every record of a file, each checked: checksum, file type, and that every
   record sits at its own index, its key fields within their bounds
 - LAYOUTS: each format's Layout, all of the above for one file together, for code that treats every file alike
-- DATA_LAYOUTS: the Layouts of the files the pipeline makes, the files of a data set; the others, such as the
-  waypoints, are made on the device or elsewhere
+- DATA_LAYOUTS: the Layouts of the masters the pipeline makes, the files of a data set; the collections' files
+  (background information) take their names from the collections, and the others, such as the waypoints, are made
+  on the device
 
 Only the Python standard library is used, and the loader of NaviFication.
 """
@@ -314,8 +315,8 @@ def module_text(definitions):
 
     lines.append("}")
 
-    made = [f.name for f in definitions.formats.values() if f.file_type.made_by == "pipeline"]
-    lines += ["", "# The files of a data set: the formats the pipeline makes",
+    made = [f.name for f in definitions.formats.values() if f.file_type.storage == "master"]
+    lines += ["", "# The files of a data set: the masters the pipeline makes; the collections' are named by the collections",
               "DATA_LAYOUTS = {name: LAYOUTS[name] for name in (" + "".join(f"{n!r}, " for n in made) + ")}"]
 
     return "\n".join(lines).rstrip("\n") + "\n"

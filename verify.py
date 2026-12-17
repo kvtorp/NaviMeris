@@ -18,8 +18,10 @@ Checks the card files of a data set, without making anything. navimeris.py runs 
    every header copy (FOLDER/headers/1 ...) the header of the first, byte for byte, and nothing more.
 7. Collections (decisions/collections.toml), on the sets that carry them, through the same checks of layout and
    copies, then: the header's counts, every waypoint at its slot with the next number, a collection's provenance, not
-   deleted, inside the area, its location vector the device's for its latitude and longitude, its name not empty, and
-   all of them what the snapshot gives, made again from it.
+   deleted, inside the area, its location vector the device's for its latitude and longitude, its location hash the
+   model's, its name not empty and unique as the index sees it, and all of them what the snapshot kept beside the set
+   gives, made again from it (FOLDER/sources). Its name index: what the waypoints give, built again as the device
+   builds it, and every name and WP<number> found at its slot.
 
     python verify.py SET [FOLDER]        FOLDER defaults to output/SET in the project
 """
@@ -291,19 +293,43 @@ def check_header_copies(layouts, files, folders):
 
 def collection_layouts(definitions, data_set=None):
     """
-    The layout of each collection, the waypoints' under the collection's name and file: of those the data set carries,
-    or of all of them without one.
+    The layouts of each collection's two files, under its name and its index's (name_index): the background waypoints'
+    and the background index's, with the collection's file names. Of those the data set carries, or of all of them
+    without one.
     """
     from dataclasses import replace
 
     from generated.formats import LAYOUTS
 
-    return {c.name: replace(LAYOUTS["waypoints"], name=c.name, file=c.file) for c in definitions.collections
-            if data_set is None or data_set.name in c.sets}
+    layouts = {}
+
+    for c in definitions.collections:
+        if data_set is None or data_set.name in c.sets:
+            layouts[c.name] = replace(LAYOUTS["background_waypoints"], name=c.name, file=c.file)
+            layouts[c.name + "_index"] = replace(LAYOUTS["background_index"], name=c.name + "_index", file=c.index)
+
+    return layouts
 
 
-def check_collections(definitions, data_set, files):
+def sources_folder(folder):
+    """Where the snapshots a set was made from are kept, beside its copies."""
+    return os.path.join(folder, "sources")
+
+
+def kept_snapshot(folder, source):
+    """The snapshot of source kept beside the set in folder; None if there is none."""
+    import re
+
+    pattern = re.compile("^" + re.escape(source.file).replace(re.escape("{date}"), r"\d{4}-\d{2}-\d{2}") + "$")
+    here = sources_folder(folder)
+    names = sorted(n for n in os.listdir(here) if pattern.match(n)) if os.path.isdir(here) else []
+    return os.path.join(here, names[-1]) if names else None
+
+
+def check_collections(definitions, data_set, files, folder):
+    import collection_index
     import collections_osm
+    from navification.location_hash import location_hash
 
     problems = []
 
@@ -312,22 +338,32 @@ def check_collections(definitions, data_set, files):
             continue
 
         header, records = files[collection.name]
-        _, expected, _ = collections_osm.waypoints(collection, source_path(collection.source, definitions))
+        index_header, vertices = files[collection.name + "_index"]
+        snapshot = kept_snapshot(folder, definitions.sources[collection.source])
         problems_before = len(problems)
+
+        if snapshot is None:
+            problems.append(f"{collection.file}: no snapshot kept beside the set in {sources_folder(folder)}")
+            continue
+
+        _, expected, _ = collections_osm.waypoints(collection, snapshot)
 
         if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
             problems.append(f"{collection.file}: the header counts {header.num_slots} slots, {header.num_deleted} "
                             f"deleted, next number {header.next_number}, for {len(records)} waypoints")
 
+        keys = set()
+
         for slot, record in enumerate(records):
             location = collections_osm.location_of(record.latitude, record.longitude)
             what = f"{collection.file} slot {slot} ({record.name})"
+            key = collections_osm.index_key(record.name)
 
             if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
                 problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
 
-            if record.provenance != collections_osm.WAYPOINTS_PROVENANCE_COLLECTION or not record.name:
-                problems.append(f"{what}: provenance {record.provenance}, or no name")
+            if record.provenance != collections_osm.PROVENANCE_COLLECTION or not key or key in keys:
+                problems.append(f"{what}: provenance {record.provenance}, or no name, or one the index already has")
 
             if not collection.contains(record.latitude, record.longitude):
                 problems.append(f"{what}: outside the area")
@@ -335,12 +371,30 @@ def check_collections(definitions, data_set, files):
             if max(abs(a - b) for a, b in zip(location, record.location)) > 1e-15:
                 problems.append(f"{what}: its location is not its latitude and longitude's")
 
+            if record.location_hash != location_hash(*record.location):
+                problems.append(f"{what}: location hash {record.location_hash}, the model's "
+                                f"{location_hash(*record.location)}")
+
+            keys.add(key)
+
         if records != expected:
-            problems.append(f"{collection.file}: not what the snapshot {collection.source} gives")
+            problems.append(f"{collection.file}: not what the snapshot {os.path.basename(snapshot)} gives")
+
+        expected_header, expected_vertices = collection_index.index(records)
+        tree = collection_index.tree_of(records)
+
+        if (index_header, vertices) != (expected_header, expected_vertices):
+            problems.append(f"{collection.index}: not the index the waypoints give")
+
+        lost = [r.name for r in records if tree.lookup(r.name) != r.slot or tree.lookup(f"WP{r.number}") != r.slot]
+
+        if lost:
+            problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
 
         described = sum(1 for r in records if r.description)
-        print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description: "
-              f"{'as decided' if len(problems) == problems_before else 'WRONG'}")
+        print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description, "
+              f"from {os.path.basename(snapshot)}; {collection.index} {len(vertices)} vertices, "
+              f"{index_header.match_count} names: {'as decided' if len(problems) == problems_before else 'WRONG'}")
 
     return problems
 
@@ -373,7 +427,7 @@ def check(definitions, data_set, folder, kernel, moons_kernel):
         problems += check_joins(definitions.checks, files, definitions.bodies)
         problems += check_eclipses(definitions.eclipses, files, kernel, moons_kernel)
 
-    problems += check_collections(definitions, data_set, files)
+    problems += check_collections(definitions, data_set, files, folder)
 
     for problem in problems:
         print(f"FAILED: {problem}")

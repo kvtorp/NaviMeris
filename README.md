@@ -45,7 +45,8 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 | `planets.py` | the solar system catalogue, and the ephemeris fitted to the kernel |
 | `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
 | `eclipses.py` | the calendar of the eclipses of Jupiter's moons |
-| `collections_osm.py` | a collection: a waypoint file made from a snapshot of OpenStreetMap, such as the lights of the Mediterranean |
+| `collections_osm.py` | a collection: a waypoint file made from a snapshot of OpenStreetMap, such as the lights of the world |
+| `collection_index.py` | a collection's name index, in the device's autocomplete index layout |
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
 | `verify.py` | the checks |
 | `tests/` | the checks tried on faults planted in a set as made |
@@ -55,11 +56,13 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 
 ## Collections
 
-Besides the five files, a data set may carry collections (NaviFication's `decisions/collections.toml`): waypoint files
-in the layout of the device's own, made from a snapshot of OpenStreetMap. The first is `lights-med.bin`, the lighthouses
-and major lights of the Mediterranean, each with its character as the charts abbreviate it (`Fl(3)W 15s 49m 19M
-E2061.5`), on the card only. A snapshot is taken with `python -m navification.fetch --snapshot osm_med_lights` in
-NaviFication, and recorded there by hand.
+Besides the five files, a data set may carry collections (NaviFication's `decisions/collections.toml`): background
+information for the navigator, on the card only. A collection is two files: its places, in the layout of the device's
+waypoints, and the index of their names, in the layout of the device's autocomplete index, made here as it is large.
+The first is `lights.bin` with `lights.idx`, the lighthouses and major lights of the world that show a light, each
+with its character in the compact form of the charts (`Fl(3)W.15s49m19M E2061.5`) and its location hash. Its snapshot
+of OpenStreetMap is taken afresh at every run, from QLever (University of Freiburg), or the latest in NaviFication's
+cache when QLever cannot be reached, and kept beside the set in `sources/`: the set is checked against it.
 
 The map data is © OpenStreetMap contributors, under the Open Database License (ODbL 1.0); a collection made from it is
 a derived database, offered under the same licence.

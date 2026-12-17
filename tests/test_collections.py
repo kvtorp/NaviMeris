@@ -1,7 +1,8 @@
 """
-collections_osm: the area takes what lies in the Mediterranean and leaves the seas around it; the descriptions are
-written as the charts write them, and shortened in the order decided; a building and its light are one place, two
-lights at one place two. python -m unittest discover tests
+collections_osm and collection_index: the descriptions written in the compact form of the charts, and shortened in the
+order decided; only what shows a light taken; a building and its light one place, two lights at one place two; the
+words for lighthouse out of the names, the names unique; the index built as the device builds it.
+python -m unittest discover tests
 """
 
 import os
@@ -16,10 +17,11 @@ import generate_formats  # noqa: E402
 
 generate_formats.main()
 
+import collection_index as ci  # noqa: E402
 import collections_osm as co  # noqa: E402
 from navification.load import load  # noqa: E402
 
-LIGHTS = next(c for c in load(os.path.join(HERE, "NaviFication")).collections if c.name == "med_lights")
+LIGHTS = next(c for c in load(os.path.join(HERE, "NaviFication")).collections if c.name == "lights")
 
 
 def element(number, latitude, longitude, **tags):
@@ -27,53 +29,56 @@ def element(number, latitude, longitude, **tags):
             "tags": {k.replace("__", ":"): v for k, v in tags.items()}}
 
 
-class Area(unittest.TestCase):
-
-    def test_inside(self):
-        for name, latitude, longitude in [("Europa Point, Gibraltar", 36.11, -5.345), ("Tarifa", 36.001, -5.61),
-                                          ("Valletta", 35.90, 14.52), ("Port Said", 31.26, 32.30),
-                                          ("Cape Sounion", 37.65, 24.02), ("Trieste", 45.66, 13.75),
-                                          ("Gelibolu side of Saros", 40.45, 26.50), ("Alexandria", 31.21, 29.88),
-                                          ("Ceuta", 35.90, -5.28), ("Marseille", 43.30, 5.36)]:
-            self.assertTrue(LIGHTS.contains(latitude, longitude), name)
-
-    def test_outside(self):
-        for name, latitude, longitude in [("Cadiz", 36.53, -6.30), ("Asilah, Atlantic Morocco", 35.47, -6.04),
-                                          ("Istanbul", 41.01, 28.98), ("Sea of Marmara", 40.70, 28.00),
-                                          ("Black Sea", 43.0, 34.0), ("Ismailia, Suez Canal", 30.60, 32.27),
-                                          ("Biscay", 43.5, -1.6), ("Lake Garda", 45.65, 10.68),
-                                          ("Lake Geneva", 46.40, 6.50)]:
-            self.assertFalse(LIGHTS.contains(latitude, longitude), name)
-
-
 class Descriptions(unittest.TestCase):
 
     def test_a_group_flashing_light(self):
         light = {"character": "Fl", "group": "2", "colour": "white", "period": "12", "height": "35", "range": "15"}
-        self.assertEqual(co.describe([light], "E2070", False), "Fl(2)W 12s 35m 15M E2070")
+        self.assertEqual(co.describe([light], "E2070"), "Fl(2)W.12s35m15M E2070")
 
     def test_sectors_of_one_character(self):
         lights = [{"character": "Fl", "group": "3", "colour": c, "period": "15", "height": "28", "range": r}
                   for c, r in (("green", "17"), ("white", "22"), ("red", "18"))]
-        self.assertEqual(co.describe(lights, "", False), "Fl(3)WRG 15s 28m 22/18/17M")
+        self.assertEqual(co.describe(lights, ""), "Fl(3)WRG.15s28m22/18/17M")
 
-    def test_aero_and_unlit(self):
+    def test_aero_and_a_fixed_light(self):
         aero = {"character": "Mo", "group": "U", "colour": "green", "period": "9", "category": "aero"}
-        self.assertEqual(co.describe([aero], "", False), "Aero Mo(U)G 9s")
-        self.assertEqual(co.describe([aero], "", True), "Unlit Aero Mo(U)G 9s")
-        self.assertEqual(co.describe([], "", True), "Unlit")
-        self.assertEqual(co.describe([], "E1", False), "")
+        self.assertEqual(co.describe([aero], ""), "Aero Mo(U)G.9s")
+        self.assertEqual(co.describe([{"character": "F", "colour": "red"}], ""), "FR")
+        self.assertEqual(co.describe([], "E1"), "")
 
     def test_shortened_height_first_then_ranges(self):
         lights = [{"character": "Al.Fl", "group": "2+1", "colour": "white;red", "period": "30", "height": "120",
                    "range": "24"}, {"character": "Oc", "group": "3", "colour": "green", "period": "10",
                                     "height": "120", "range": "12"}]
-        # In full, 49 characters: the heights go first, then the ranges, and the Admiralty number does not fit
-        self.assertEqual(co.describe(lights, "E1234.56", False), "Al.Fl(2+1)WR 30s + Oc(3)G 10s")
+        # In full, 43 characters, without the heights 35: the ranges go too, and the Admiralty number does not fit
+        self.assertEqual(co.describe(lights, "E1234.56"), "Al.Fl(2+1)WR.30s + Oc(3)G.10s")
 
     def test_numbers_as_charts_write_them(self):
         light = {"character": "Iso", "colour": "white", "period": "4.0", "range": "8,5"}
-        self.assertEqual(co.describe([light], "", False), "IsoW 4s 8.5M")
+        self.assertEqual(co.describe([light], ""), "IsoW.4s8.5M")
+
+
+class Names(unittest.TestCase):
+
+    def test_the_words_for_lighthouse_are_taken_out(self):
+        words = LIGHTS.name_words
+        self.assertEqual(co.without_lighthouse("Faro de Vidio", words), "Vidio")
+        self.assertEqual(co.without_lighthouse("Far d'Alcanada", words), "Alcanada")
+        self.assertEqual(co.without_lighthouse("Cabo Trafalgar Lighthouse", words), "Cabo Trafalgar")
+        self.assertEqual(co.without_lighthouse("Pharos Souniou", words), "Souniou")
+        self.assertEqual(co.without_lighthouse("Leuchtturm Roter Sand", words), "Roter Sand")
+        self.assertEqual(co.without_lighthouse("Faro", words), "")
+        self.assertEqual(co.without_lighthouse("Isola del Faro", words), "Isola del")
+
+    def test_names_unique_as_the_index_sees_them(self):
+        places = [{"name": n} for n in ("Vidio", "VIDIO", "Vidio-2", "WP1", "Origin", "Sixteen letters!", "Sixteen letters?")]
+        self.assertEqual([p["name"] for p in co.unique_names(places)],
+                         ["Vidio", "VIDIO-2", "Vidio-2-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
+
+    def test_a_light_without_a_name_is_named_by_its_position(self):
+        light = element(1, -38.55, -73.9, seamark__type="light_major", seamark__light__character="Fl",
+                        seamark__light__colour="white")
+        self.assertEqual([p["name"] for p in co.places_of(LIGHTS, [light])], ["Light 38S73W"])
 
 
 class Places(unittest.TestCase):
@@ -83,7 +88,7 @@ class Places(unittest.TestCase):
         light = element(2, 36.0003, 14.0003, seamark__type="light_major", seamark__light__character="Fl",
                         seamark__light__colour="white", seamark__light__period="5", seamark__light__reference="E 9")
         places = co.places_of(LIGHTS, [building, light])
-        self.assertEqual([(p["name"], p["description"]) for p in places], [("Ras il-Wardija", "FlW 5s E9")])
+        self.assertEqual([(p["name"], p["description"]) for p in places], [("Ras il-Wardija", "FlW.5s E9")])
 
     def test_two_lights_at_one_place_stay_two(self):
         front = element(1, 36.0, 14.0, seamark__type="light_major", seamark__light__character="Q",
@@ -98,22 +103,37 @@ class Places(unittest.TestCase):
         self.assertEqual(len(co.places_of(LIGHTS, [element(1, 36.0, 14.0, **tags),
                                                    element(2, 36.0002, 14.0, **tags)])), 1)
 
-    def test_far_apart_stays_apart_and_ruins_are_left_out(self):
+    def test_only_what_shows_a_light(self):
         tags = dict(seamark__type="light_major", seamark__light__character="Fl", seamark__light__colour="white")
-        ruin = element(3, 37.0, 15.0, man_made="lighthouse", ruins="yes")
-        self.assertEqual(len(co.places_of(LIGHTS, [element(1, 36.0, 14.0, **tags), element(2, 36.01, 14.0, **tags),
-                                                   ruin])), 2)
-
-    def test_a_nameless_building_without_a_light_is_left_out(self):
-        nameless = element(1, 36.0, 14.0, man_made="lighthouse")
-        named = element(2, 37.0, 15.0, man_made="lighthouse", name="Faro")
-        seamark = element(3, 38.0, 16.0, man_made="lighthouse", seamark__type="light_major")
-        self.assertEqual([p["name"] for p in co.places_of(LIGHTS, [nameless, named, seamark])], ["Faro", "Light"])
+        ruin = element(3, 37.0, 15.0, man_made="lighthouse", ruins="yes", **tags)
+        out = element(4, 38.0, 16.0, seamark__status="extinguished", name="Out", **tags)
+        named_building = element(5, 39.0, 17.0, man_made="lighthouse", name="Ornament")
+        unknown = element(6, 40.0, 18.0, man_made="lighthouse", seamark__type="light_major")
+        no_character = element(7, 41.0, 19.0, seamark__type="light_major", name="Cap Carbon")
+        places = co.places_of(LIGHTS, [element(1, 36.0, 14.0, name="A", **tags),
+                                       element(2, 36.01, 14.0, name="B", **tags),
+                                       ruin, out, named_building, unknown, no_character])
+        self.assertEqual([(p["name"], p["description"]) for p in places],
+                         [("A", "FlW"), ("B", "FlW"), ("Cap Carbon", "")])
 
     def test_location_as_the_device_makes_it(self):
         x, y, z = co.location_of(45.0, 0.0)
         self.assertAlmostEqual(x * x + y * y + z * z, 1.0, places=15)
         self.assertLess(z / x, 1.0)     # the geocentric latitude is below the geodetic
+
+
+class Index(unittest.TestCase):
+
+    def test_as_the_device_builds_it(self):
+        tree = ci.Tree()
+        tree.add("Deneb", 1)
+        tree.add("Denebola", 2)
+        tree.add("deneb", 3)        # the same name, without case: keeps its value, not counted again
+        tree.add("  ", 4)           # nothing the index holds: never added
+        self.assertEqual((len(tree.parents), tree.matches), (9, 2))
+        self.assertEqual((tree.lookup("DENEB"), tree.lookup("Denebola"), tree.lookup("Dene")), (1, 2, None))
+        self.assertEqual(tree.next[0][ci.edges_of("d")[0]], 1)
+        self.assertEqual(ci.edges_of("a-Z/9."), [0, 36, 25, 37, 35, 38])
 
 
 if __name__ == "__main__":
