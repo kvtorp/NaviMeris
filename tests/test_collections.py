@@ -78,11 +78,22 @@ class Names(unittest.TestCase):
         self.assertEqual(own("de la"), "de la")
         self.assertEqual(co.name_key("Cabo de Formentor", LIGHTS), "formentorcabo")
 
+    def test_names_indexed_without_marks_or_the_arabic_cape(self):
+        key = lambda name: co.name_key(name, LIGHTS)
+        self.assertEqual(key("Ras el Hadd"), "haddras")
+        self.assertEqual(key("Ra's al Hadd"), "haddras")
+        self.assertEqual(key("Ra's-e Nay Band"), "naybandras")
+        self.assertEqual(key("St. John's Point"), "stjohnspoint")
+        self.assertEqual(key("Pta. de Teno"), "tenopta")
+        self.assertEqual(key("Far d'Alcanada"), "alcanada")
+        self.assertEqual(key("Saint-Vaast-la-Hougue"), "saintvaasthougue")
+        self.assertEqual(key("A0665.8"), "a0665.8")
+
     def test_names_unique_as_the_index_sees_them(self):
         places = [{"name": n} for n in ("Vidio", "VIDIO", "Vidio-2", "WP1", "Origin", "Sixteen letters!", "Sixteen letters?")]
         unique = co.unique_names(places, LIGHTS)
         self.assertEqual([p["name"] for p in unique],
-                         ["Vidio", "VIDIO-2", "Vidio-2-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
+                         ["Vidio", "VIDIO-2", "Vidio-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
         self.assertEqual(len({p["key"] for p in unique}), len(unique))
 
     def test_found_by_its_own_names_and_the_english_and_the_building(self):

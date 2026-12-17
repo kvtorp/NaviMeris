@@ -145,13 +145,35 @@ def describe(lights, reference):
 
 
 def folded(word):
-    """A word as the word lists are compared: ASCII, lower case, no apostrophe."""
-    return unidecode(word).lower().strip("'’")
+    """A word as the word lists are compared: ASCII, lower case, no apostrophe: Ra's is ras."""
+    return unidecode(word).lower().replace("'", "").replace("’", "")
 
 
-def words_of(name):
-    """The words of a name; a word glued to the next by an apostrophe, as d'Alcanada, counts as two."""
-    return re.sub(r"(\w)['’](\w)", r"\1' \2", name).split()
+def words_of(name, collection=None):
+    """
+    The words of a name. A small word glued to the next by an apostrophe, as d'Alcanada or dell'Isola, counts as two;
+    a word with an apostrophe of its own, as Ra's or Sant'Antioco, as one. Without a collection, any single letter so
+    glued.
+    """
+    filler = {folded(w) for w in collection.filler_words} if collection else set()
+
+    def glued(match):
+        small = folded(match.group(1))
+        apart = small in filler or len(small) == 1
+        return match.group(1) + match.group(2) + (" " if apart else "")
+
+    return re.sub(r"\b(\w+)(['’])(?=\w)", glued, name).split()
+
+
+def index_words(name, collection):
+    """
+    The words of a name as the index takes them: an abbreviation's dot taken off, St. is St, and words joined by a
+    hyphen apart, Ra's-e Nay Band is Ra's e Nay Band, so that what is typed need not guess the marks. A dot or hyphen
+    between digits, as in an Admiralty number, is kept.
+    """
+    name = re.sub(r"(?<=[^\W\d])\.", " ", name)
+    name = re.sub(r"(?<=[^\W\d])-|-(?=[^\W\d])", " ", name)
+    return words_of(name, collection)
 
 
 def without_lighthouse(name, collection):
@@ -159,7 +181,7 @@ def without_lighthouse(name, collection):
     The name as shown: without a word for lighthouse at the start, with the small word after it, and at the end, as
     the collection says it already ("Faro de Vidio" is Vidio). "" when nothing else is left.
     """
-    tokens = words_of(name)
+    tokens = words_of(name, collection)
     lighthouse = {folded(w) for w in collection.name_words} if collection else set()
     filler = {folded(w) for w in collection.filler_words} if collection else set()
 
@@ -183,7 +205,7 @@ def own_name(name, collection):
     they are, the words for a kind of place put after the rest, in their order. "Cabo de Formentor" is found as
     Formentor Cabo, "Far de Isla Tarifa" as Tarifa Isla. The name itself when nothing of its own is left.
     """
-    tokens = words_of(name)
+    tokens = index_words(name, collection)
     lighthouse = {folded(w) for w in collection.name_words} if collection else set()
     filler = {folded(w) for w in collection.filler_words} if collection else set()
     place = {folded(w) for w in collection.place_words} if collection else set()
@@ -363,8 +385,13 @@ def index_key(text):
 
 
 def name_key(name, collection):
-    """The key a name is indexed by: its own words (own_name), as the device's index holds them."""
-    return index_key(own_name(name, collection))
+    """
+    The key a name is indexed by: its own words (own_name), as the device's index holds them; the spaces and
+    apostrophes out before the first 16 are taken, so that a long name keeps its letters ("Saint Vaast Hougue" is
+    saintvaasthougue, not saintvaasthoug, which typing the whole name would miss).
+    """
+    text = re.sub(r"(?<!\d)[./-]|[./-](?!\d)", "", own_name(name, collection))
+    return index_key(re.sub(r"[^A-Za-z0-9./-]", "", text))
 
 
 def unique_names(places, collection=None):
