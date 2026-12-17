@@ -62,7 +62,9 @@ waypoints, and the index of their names, in the layout of the device's autocompl
 The first is `lights.bin` with `lights.idx`, the lighthouses and major lights of the world that show a light, each
 with its character in the compact form of the charts (`Fl(3)W.15s49m19M E2061.5`) and its location hash. Its snapshot
 of OpenStreetMap is taken afresh at every run, from QLever (University of Freiburg), or the latest in NaviFication's
-cache when QLever cannot be reached, and kept beside the set in `sources/`: the set is checked against it.
+cache when QLever cannot be reached, and kept beside the set in `sources/`: the set is checked against it. A
+lighthouse the map shows no light for takes the light of its Wikidata item, where it has one (Cap Spartel); those
+items are a second snapshot, taken from Wikidata after the map's and kept beside it too. Wikidata is CC0.
 
 The map data is © OpenStreetMap contributors, under the Open Database License (ODbL 1.0); a collection made from it is
 a derived database, offered under the same licence.

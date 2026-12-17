@@ -11,7 +11,8 @@ collections it carries, in as many copies as the set has, each in a numbered fol
 copies as it has: FOLDER/headers/1 ... FOLDER defaults to output/SET in the project.
 The source files, the JPL kernels and Hipparcos, come from the NaviFication source cache, downloaded the first time.
 A collection's snapshot of OpenStreetMap is taken afresh, or the latest in the cache when QLever cannot be reached, and
-kept beside the set in FOLDER/sources: the set is checked against it.
+kept beside the set in FOLDER/sources: the set is checked against it. So is its snapshot of Wikidata, the lights of
+the map's lighthouses that show none on the map, taken after it.
 Every run starts by cleaning away the card files of an earlier one in FOLDER (cardfiles.clean). The files are checked
 when made (verify.py); if any check fails, or the run stops on an error, the files are cleaned away too, so that only
 a set that checks out is ever left in FOLDER.
@@ -36,15 +37,18 @@ def copies(count):
     return f"{count} {'copy' if count == 1 else 'copies'}"
 
 
-def keep_snapshot(path, folder):
-    """A copy of the snapshot beside the set, the snapshots of an earlier run there removed; the copy's path."""
-    import shutil
-
+def clear_snapshots(folder):
+    """The snapshots of an earlier run beside the set removed."""
     os.makedirs(folder, exist_ok=True)
 
     for name in os.listdir(folder):
         if name.endswith(".json"):
             os.remove(os.path.join(folder, name))
+
+
+def keep_snapshot(path, folder):
+    """A copy of the snapshot beside the set; the copy's path."""
+    import shutil
 
     target = os.path.join(folder, os.path.basename(path))
     shutil.copyfile(path, target)
@@ -82,9 +86,13 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
         if collection.name not in layouts:
             continue
 
-        # A fresh snapshot, or the latest in the cache; kept beside the set, which is checked against it
+        # A fresh snapshot, or the latest in the cache; kept beside the set, which is checked against it. Then the
+        # Wikidata items of its lighthouses, for the lights the map does not show
+        clear_snapshots(sources_folder)
         snapshot = keep_snapshot(snapshot_path(collection.source, definitions), sources_folder)
-        made = collections_osm.waypoints(collection, snapshot)
+        lights = keep_snapshot(snapshot_path(collection.light_source, definitions, map_snapshot=snapshot),
+                               sources_folder) if collection.light_source else None
+        made = collections_osm.waypoints(collection, snapshot, lights)
         files.append((layouts[collection.name], lambda m=made: m[:2]))
         files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
 

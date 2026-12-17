@@ -346,7 +346,14 @@ def check_collections(definitions, data_set, files, folder):
             problems.append(f"{collection.file}: no snapshot kept beside the set in {sources_folder(folder)}")
             continue
 
-        _, expected, places = collections_osm.waypoints(collection, snapshot)
+        lights = kept_snapshot(folder, definitions.sources[collection.light_source]) if collection.light_source \
+            else None
+
+        if collection.light_source and lights is None:
+            problems.append(f"{collection.file}: no Wikidata snapshot kept beside the set in {sources_folder(folder)}")
+            continue
+
+        _, expected, places = collections_osm.waypoints(collection, snapshot, lights)
         names = [p["keys"] for p in places]
 
         if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
@@ -394,8 +401,10 @@ def check_collections(definitions, data_set, files, folder):
             problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
 
         described = sum(1 for r in records if r.description)
+        borrowed = sum(1 for p in places if p["light_from"] == "wikidata")
         print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description, "
-              f"from {os.path.basename(snapshot)}; {collection.index} {len(vertices)} vertices, "
+              f"{borrowed} of them Wikidata's, from {os.path.basename(snapshot)}"
+              f"{' and ' + os.path.basename(lights) if lights else ''}; {collection.index} {len(vertices)} vertices, "
               f"{index_header.match_count} names: {'as decided' if len(problems) == problems_before else 'WRONG'}")
 
     return problems

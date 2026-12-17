@@ -144,6 +144,67 @@ def describe(lights, reference):
     return best + closing if len(best + closing) <= DESCRIPTION_LENGTH else best
 
 
+# ************** The lights of Wikidata, where the map shows none
+
+# A light characteristic as Wikidata writes it, the charts' way: Fl(4) W 20s, Iso WRG 8s, F R, Al.Fl WR 10s. What
+# follows it may only be a remark in brackets, (current); anything else, and the text is not read
+WIKIDATA_CHARACTER = re.compile(
+    r"^\s*(?P<alternating>Al\.\s*)?(?P<character>IVQ|IQ|LFl|VQ|UQ|Iso|Oc|Fl|Q|F|Mo|Dir)"
+    r"\s*(?:\((?P<group>[^)]*)\))?\s*(?P<colours>(?:W|R|G|Y|Bu)+)?\s*\.?\s*"
+    r"(?:(?P<period>\d+(?:[.,]\d+)?)\s*s(?:ec)?\b)?\s*(?:\([^)]*\))?\s*$")
+
+# Words that say a light no longer shines, or never was a light for the sea
+WIKIDATA_DARK = re.compile(r"(?i)exting|not in use|decorative|unlit|disused|inactive|discontinued|\bwas\b|zuletzt|"
+                           r"former")
+
+COLOUR_NAMES = {code: name for name, code in COLOURS.items()}
+
+
+def wikidata_light(entry):
+    """
+    The lights of a Wikidata entry (navification.fetch, wikidata_lights) as the map's light tags would give them, for
+    describe: one for each range, as a light with sectors has. [] for an item that has ended, or whose characteristic
+    does not read as the charts write it, or says it is dark.
+    """
+    character = (entry.get("character") or [""])[0]
+    match = WIKIDATA_CHARACTER.match(character)
+
+    if entry.get("ended") or not match or WIKIDATA_DARK.search(character):
+        return []
+
+    colours = re.findall(r"Bu|W|R|G|Y", match.group("colours") or "")
+    light = {"character": ("Al." if match.group("alternating") else "") + match.group("character"),
+             "colour": ";".join(COLOUR_NAMES[c] for c in colours)}
+    light.update({k: v for k, v in (("group", match.group("group")), ("period", match.group("period")),
+                                    ("height", (entry.get("height") or [None])[0])) if v})
+    return [dict(light, range=r) for r in entry.get("range", [])] or [light]
+
+
+def read_lights(path):
+    """The entries of a Wikidata snapshot by their items; {} for no snapshot."""
+    if not path:
+        return {}
+
+    with open(path, encoding="utf-8") as f:
+        return {entry["id"]: entry for entry in json.load(f)}
+
+
+def borrowed_light(group, borrowed):
+    """
+    For a group that shows no light on the map: (the element, its lights, its Admiralty number) from the first of
+    its elements whose Wikidata item has a light; None if none has.
+    """
+    for element in group:
+        for item in element["tags"].get("wikidata", "").split(";"):
+            entry = borrowed.get(item.strip(), {})
+            lights = wikidata_light(entry)
+
+            if lights:
+                return element, lights, (entry.get("admiralty") or [""])[0]
+
+    return None
+
+
 def folded(word):
     """A word as the word lists are compared: ASCII, lower case, no apostrophe: Ra's is ras."""
     return unidecode(word).lower().replace("'", "").replace("’", "")
@@ -319,10 +380,11 @@ def groups(elements, same_place):
     return list(together.values())
 
 
-def places_of(collection, elements):
+def places_of(collection, elements, borrowed=None):
     """
     The places of the collection, as dicts: each distinct light of a group; a seamark light without a character where
-    the group has no other; nothing for a group of buildings without a light.
+    the group has no other; for a group of buildings without a light, the light of the Wikidata item of one of them,
+    from borrowed (read_lights), where it has one, else nothing.
     """
     places = []
 
@@ -336,6 +398,10 @@ def places_of(collection, elements):
         # What shows a light: the lights with their character, else a seamark light the map knows no character for
         shown = lit or seamarks[:1]
 
+        # A lighthouse the map knows no light for, whose Wikidata item has one: Cap Spartel, Fl(4) W 20s
+        from_wikidata = None if shown else borrowed_light(group, borrowed or {})
+        shown = shown or ([from_wikidata[0]] if from_wikidata else [])
+
         if not shown:
             continue
 
@@ -344,8 +410,9 @@ def places_of(collection, elements):
         lent = references[0] if references and len(shown) <= 1 else ""
 
         for element in shown:
-            reference = reference_of(element["tags"]) or lent
-            description = describe(lights_of(element["tags"]), reference)
+            lights = from_wikidata[1] if from_wikidata else lights_of(element["tags"])
+            reference = reference_of(element["tags"]) or (from_wikidata[2] if from_wikidata else "") or lent
+            description = describe(lights, reference)
 
             if description in seen:
                 continue
@@ -366,7 +433,8 @@ def places_of(collection, elements):
                          if n not in found_by]
             places.append({"name": name, "names": found_by, "description": description, "reference": reference,
                            "latitude": element["lat"], "longitude": element["lon"],
-                           "osm": f"{element['type']}/{element['id']}"})
+                           "osm": f"{element['type']}/{element['id']}",
+                           "light_from": "wikidata" if from_wikidata else "map"})
 
     places.sort(key=lambda p: (reference_key(p["reference"]) is None, reference_key(p["reference"]) or ("", 0),
                                p["longitude"], p["latitude"]))
@@ -438,9 +506,12 @@ def read_snapshot(path):
         return json.load(f)
 
 
-def waypoints(collection, snapshot_path):
-    """The header and the records of the collection's waypoint file, and its places, for the checks."""
-    places = unique_names(places_of(collection, read_snapshot(snapshot_path)), collection)
+def waypoints(collection, snapshot_path, lights_path=None):
+    """
+    The header and the records of the collection's waypoint file, and its places, for the checks; the lights the map
+    does not show from the Wikidata snapshot at lights_path, if any.
+    """
+    places = unique_names(places_of(collection, read_snapshot(snapshot_path), read_lights(lights_path)), collection)
     header = LAYOUT.new_header(num_slots=len(places), num_deleted=0, next_number=len(places) + 1,
                                write_mark_device_high=0, write_mark_device_low=0, write_mark_boot=0)
     records = []

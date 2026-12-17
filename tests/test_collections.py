@@ -111,6 +111,42 @@ class Names(unittest.TestCase):
         self.assertEqual([p["name"] for p in co.places_of(LIGHTS, [light])], ["Light 38S73W"])
 
 
+class WikidataLights(unittest.TestCase):
+    SPARTEL = {"id": "Q38217997", "character": ["Fl(4) W 20s"], "height": ["95"], "range": ["30", "23"],
+               "admiralty": ["D2510"], "ended": False}
+
+    def test_a_lighthouse_the_map_shows_no_light_for_takes_wikidatas(self):
+        building = element(1, 35.791, -5.9237, man_made="lighthouse", name="Cap Spartel", wikidata="Q38217997")
+        places = co.places_of(LIGHTS, [building], {"Q38217997": self.SPARTEL})
+        self.assertEqual([(p["name"], p["description"], p["light_from"]) for p in places],
+                         [("Cap Spartel", "Fl(4)W.20s95m30/23M D2510", "wikidata")])
+
+    def test_without_wikidata_nothing(self):
+        building = element(1, 35.791, -5.9237, man_made="lighthouse", name="Cap Spartel", wikidata="Q38217997")
+        self.assertEqual(co.places_of(LIGHTS, [building]), [])
+
+    def test_the_maps_light_comes_first(self):
+        building = element(1, 36.0, 14.0, man_made="lighthouse", name="X", wikidata="Q38217997")
+        light = element(2, 36.0003, 14.0003, seamark__type="light_major", seamark__light__character="Q",
+                        seamark__light__colour="red")
+        places = co.places_of(LIGHTS, [building, light], {"Q38217997": self.SPARTEL})
+        self.assertEqual([(p["description"], p["light_from"]) for p in places], [("QR", "map")])
+
+    def test_characters_read_as_the_charts_write_them(self):
+        light = lambda text, **more: co.wikidata_light(dict({"character": [text]}, **more))
+        self.assertEqual(light("Iso WRG 8s"), [{"character": "Iso", "colour": "white;red;green", "period": "8"}])
+        self.assertEqual(light("Fl W 10s (current)")[0]["period"], "10")
+        self.assertEqual(light("Al.Fl WR 10s")[0]["character"], "Al.Fl")
+        self.assertEqual(light("F R"), [{"character": "F", "colour": "red"}])
+
+    def test_dark_ended_and_unreadable_left_out(self):
+        for text in ("Exting", "decorative light", "was Fl W 30s", "W Fl 15s", "Fi W 20s", "単閃白光",
+                     "high light: F W (not in use)"):
+            self.assertEqual(co.wikidata_light({"character": [text]}), [], text)
+
+        self.assertEqual(co.wikidata_light(dict(self.SPARTEL, ended=True)), [])
+
+
 class Places(unittest.TestCase):
 
     def test_a_building_and_its_light_are_one(self):
