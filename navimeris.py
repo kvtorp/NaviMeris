@@ -57,22 +57,27 @@ def keep_snapshot(path, folder):
     return target
 
 
-LICENCE_README = """{file} and {csv}: {count} lights of the world, made by NaviMeris
-(https://github.com/kvtorp/NaviMeris) from these snapshots of the map and of Wikidata:
+LICENCE_README = """The collections on this card, made by NaviMeris (https://github.com/kvtorp/NaviMeris) from snapshots
+of the map and of Wikidata.
 
-    {snapshots}
-
-{csv} is the same database as {file}, in CSV, UTF-8, one light a line: its waypoint number, name, light
-characteristic (the charts' compact form), Admiralty number, latitude and longitude (WGS 84, degrees), location
-hash, where its light came from (map or wikidata), its OpenStreetMap element and Wikidata item, and the names it is
-found by.
+{sections}
+Each CSV is the same database as its .bin, in CSV, UTF-8, one place a line: its waypoint number, name, description
+(for a light its characteristic, the charts' compact form), Admiralty number, latitude and longitude (WGS 84,
+degrees), location hash, where its position or light came from (map, wikidata, entrance, middle), its OpenStreetMap
+element and Wikidata item, and the names it is found by.
 
 Map data (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright. The map's data is available under
 the Open Database License (ODbL 1.0), in odbl-1.0.txt here and at https://opendatacommons.org/licenses/odbl/1-0/.
-{file}, {index} and {csv} are derived databases of it, and are offered under the same licence.
+Every collection's .bin, its indexes and its CSV are derived databases of it, and are offered under the same licence.
 
-The lights of {borrowed} lighthouses that show none on the map are from Wikidata (https://www.wikidata.org), under
-CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/.
+What is taken from Wikidata (https://www.wikidata.org) is under CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/.
+"""
+
+# One collection's part of the README
+LICENCE_SECTION = """{file}, {index} and {csv}: {count} places, {title}{borrowed}, from:
+
+    {snapshots}
 """
 
 
@@ -96,10 +101,11 @@ def clean_licences(folder, definitions):
     return removed
 
 
-def write_licences(folder, collection, records, places, snapshots):
+def write_licences(folder, collection, records, places, snapshots, sections):
     """
     The collection as CSV beside the set, with the attribution and the ODbL's text: what the licence asks of a
-    derived database given out, on the card with it (the user, 2026-12-18).
+    derived database given out, on the card with it (the user, 2026-12-18). The README tells of every collection made
+    so far, its part added to sections.
     """
     import shutil
     import collections_osm
@@ -110,9 +116,12 @@ def write_licences(folder, collection, records, places, snapshots):
     with open(os.path.join(folder, csv_name), "w", encoding="utf-8", newline="") as out:
         out.write(collections_osm.csv_text(records, places))
 
-    readme = LICENCE_README.format(file=collection.file, index=collection.index, csv=csv_name, count=len(records),
-                                   snapshots="\n    ".join(os.path.basename(s) for s in snapshots if s),
-                                   borrowed=sum(1 for p in places if p["light_from"] == "wikidata"))
+    borrowed = sum(1 for p in places if p["light_from"] == "wikidata")
+    sections.append(LICENCE_SECTION.format(file=collection.file, index=collection.index, csv=csv_name,
+                                           count=len(records), title=collection.title,
+                                           borrowed=f", the lights of {borrowed} of them Wikidata's" if borrowed else "",
+                                           snapshots="\n    ".join(os.path.basename(s) for s in snapshots if s)))
+    readme = LICENCE_README.format(sections="\n".join(sections))
 
     with open(os.path.join(folder, "README.txt"), "w", encoding="utf-8", newline="\n") as out:
         out.write(readme)
@@ -149,6 +158,7 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
     layouts = verify.collection_layouts(definitions, data_set)
     # Each collection's places, for those after it: the lights left to the lights, the harbours' entrance lights
     built = {}
+    sections = []
     clear_snapshots(sources_folder)
 
     for collection in definitions.collections:
@@ -163,7 +173,7 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
         made = collections_osm.waypoints(collection, snapshot, lights, built)
         built[collection.name] = made[2]
         write_licences(verify.licences_folder(os.path.dirname(sources_folder)), collection, made[1], made[2],
-                       [snapshot, lights])
+                       [snapshot, lights], sections)
         files.append((layouts[collection.name], lambda m=made: m[:2]))
         files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
         located = location_index.index(made[1])
