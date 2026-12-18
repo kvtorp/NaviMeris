@@ -128,9 +128,9 @@ class WikidataLights(unittest.TestCase):
     def test_the_maps_light_comes_first(self):
         building = element(1, 36.0, 14.0, man_made="lighthouse", name="X", wikidata="Q38217997")
         light = element(2, 36.0003, 14.0003, seamark__type="light_major", seamark__light__character="Q",
-                        seamark__light__colour="red")
+                        seamark__light__colour="white")
         places = co.places_of(LIGHTS, [building, light], {"Q38217997": self.SPARTEL})
-        self.assertEqual([(p["description"], p["light_from"]) for p in places], [("QR", "map")])
+        self.assertEqual([(p["description"], p["light_from"]) for p in places], [("QW", "map")])
 
     def test_characters_read_as_the_charts_write_them(self):
         light = lambda text, **more: co.wikidata_light(dict({"character": [text]}, **more))
@@ -183,9 +183,9 @@ class Places(unittest.TestCase):
 
     def test_two_lights_at_one_place_stay_two(self):
         front = element(1, 36.0, 14.0, seamark__type="light_major", seamark__light__character="Q",
-                        seamark__light__colour="red", seamark__name="Front")
+                        seamark__light__colour="white", seamark__name="North")
         rear = element(2, 36.0005, 14.0, seamark__type="light_major", seamark__light__character="Oc",
-                       seamark__light__colour="red", seamark__light__period="4", seamark__name="Rear")
+                       seamark__light__colour="white", seamark__light__period="4", seamark__name="South")
         self.assertEqual(len(co.places_of(LIGHTS, [front, rear])), 2)
 
     def test_the_same_light_twice_is_one(self):
@@ -211,6 +211,47 @@ class Places(unittest.TestCase):
         x, y, z = co.location_of(45.0, 0.0)
         self.assertAlmostEqual(x * x + y * y + z * z, 1.0, places=15)
         self.assertLess(z / x, 1.0)     # the geocentric latitude is below the geodetic
+
+
+class LocalAids(unittest.TestCase):
+    """What a lighthouse is (decisions/collections.toml, the user 2026-12-18): a local aid, below 10 M, left out."""
+
+    def kept(self, **tags):
+        tags.setdefault("man_made", "lighthouse")
+        return bool(co.places_of(LIGHTS, [element(1, 50.0, -5.0, name="Here", **tags)]))
+
+    def test_harbour_lights_coloured_only_left_out(self):
+        # Su-ao: minor lights the map calls lighthouses, Fl R and Fl G 8M
+        self.assertFalse(self.kept(seamark__type="light_minor", seamark__light__character="Fl",
+                                   seamark__light__colour="red", seamark__light__range="8"))
+
+    def test_a_small_lighthouse_with_white_kept(self):
+        # Peninnis Head, Fl W 20s 9M, tagged a minor light
+        self.assertTrue(self.kept(seamark__type="light_minor", seamark__light__character="Fl",
+                                  seamark__light__colour="white", seamark__light__range="9"))
+
+    def test_a_red_lighthouse_seen_from_open_water_kept(self):
+        # La Jument, Fl(3) R 15s 10M
+        self.assertTrue(self.kept(seamark__type="light_major", seamark__light__character="Fl",
+                                  seamark__light__colour="red", seamark__light__range="10"))
+
+    def test_steady_range_and_directional_lights_left_out(self):
+        self.assertFalse(self.kept(seamark__type="light_major", seamark__light__character="Iso",
+                                   seamark__light__colour="white", seamark__light__range="7"))
+        self.assertFalse(self.kept(seamark__type="light_major", seamark__light__character="Fl",
+                                   seamark__light__colour="white", seamark__light__category="directional"))
+        self.assertFalse(self.kept(seamark__type="light_major", seamark__light__character="Fl",
+                                   seamark__light__colour="white", seamark__name="Altenwerder Unterfeuer"))
+        self.assertFalse(self.kept(seamark__type="beacon_cardinal", seamark__light__character="VQ",
+                                   seamark__light__colour="white", seamark__light__range="8"))
+
+    def test_seen_from_open_water_whatever_else(self):
+        # Fife Ness, Iso WR 10s 21M; a strong range light too, Hoy Low
+        self.assertTrue(self.kept(seamark__type="light_major", seamark__light__character="Iso",
+                                  seamark__light__colour="white;red", seamark__light__range="21"))
+        self.assertTrue(self.kept(seamark__type="light_major", seamark__light__character="Iso",
+                                  seamark__light__colour="white", seamark__light__range="15",
+                                  seamark__light__category="lower"))
 
 
 class Index(unittest.TestCase):

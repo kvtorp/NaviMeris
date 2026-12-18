@@ -347,6 +347,34 @@ def taken(collection, element):
     return (kind or structure) and not gone and placed and collection.contains(element["lat"], element["lon"])
 
 
+def local_aid(collection, element, lights, group):
+    """
+    Whether a light is a local aid, not a lighthouse, as the collection reads it from the map (decisions/collections
+    .toml, the user 2026-12-18): below landfall_range, of a local seamark type, all its lights of local categories or
+    characters, none white, or named a range light by a name of it or of the building beside it. A light seen
+    landfall_range or more is never one: it is seen from open water.
+    """
+    ranges = [float(r) for r in (number_text(light.get("range", "")) for light in lights) if r]
+
+    if ranges and max(ranges) >= collection.landfall_range:
+        return False
+
+    def all_of(field, values):
+        return bool(lights) and all(set(light.get(field, "").split(";")) & set(values) for light in lights)
+
+    whites = [light for light in lights if "white" in light.get("colour", "").split(";")]
+    coloured = [light for light in lights if light.get("colour", "")]
+    local_words = {folded(w) for w in collection.local_name_words}
+    named = {folded(w) for e in group for key, value in e["tags"].items() if "name" in key
+             for w in re.split(r"[\s/,;()-]+", value) if w}
+
+    return (element["tags"].get("seamark:type", "") in collection.local_seamark_types or
+            all_of("category", collection.local_categories) or
+            all_of("character", collection.local_characters) or
+            (bool(coloured) and not whites) or
+            bool(named & local_words))
+
+
 def groups(elements, same_place):
     """The elements in groups of those nearer than same_place to one another, through any chain of them."""
     parent = list(range(len(elements)))
@@ -416,7 +444,7 @@ def places_of(collection, elements, borrowed=None):
             reference = reference_of(element["tags"]) or (from_wikidata[2] if from_wikidata else "") or lent
             description = describe(lights, reference)
 
-            if description in seen:
+            if description in seen or local_aid(collection, element, lights, group):
                 continue
 
             name = ascii_name(element["tags"], collection) or (names[0] if names else "") or reference
