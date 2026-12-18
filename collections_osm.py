@@ -124,8 +124,16 @@ def colours_text(colours):
     return "".join(c for c in COLOUR_ORDER if c in codes)
 
 
-def describe(lights, reference):
-    """The description of a place's lights, at most the field's length, as the module's docstring tells; "" for none."""
+def describe_within(lights, length):
+    """The description of a place's lights in at most length characters, without its Admiralty number."""
+    return describe(lights, "", length)
+
+
+def describe(lights, reference, length=DESCRIPTION_LENGTH):
+    """
+    The description of a place's lights, at most the field's length (or length), as the module's docstring tells; ""
+    for none.
+    """
     patterns = {}
 
     for light in lights:
@@ -152,9 +160,9 @@ def describe(lights, reference):
         return ""
 
     candidates = [text(True, True, True), text(False, True, True), text(False, False, True), text(False, False, False)]
-    best = next((c for c in candidates if len(c) <= DESCRIPTION_LENGTH), candidates[-1][:DESCRIPTION_LENGTH])
+    best = next((c for c in candidates if len(c) <= length), candidates[-1][:length])
     closing = f" {reference}" if reference else ""
-    return best + closing if len(best + closing) <= DESCRIPTION_LENGTH else best
+    return best + closing if len(best + closing) <= length else best
 
 
 # ************** The lights of Wikidata, where the map shows none
@@ -349,13 +357,27 @@ def unlit(tags):
 
 # ************** The places
 
+def has_tag(tags, tag):
+    """Whether the tags have key=value, a value of several, a;b, counting as each of them."""
+    key, value = tag.split("=", 1)
+    return value in [v.strip() for v in tags.get(key, "").split(";")]
+
+
 def taken(collection, element):
+    """
+    Whether an element is of the collection: of its seamark types, a lighthouse building where it takes structures,
+    showing a light where it takes the lit, or of its tags; never of its left_out_types, nor gone, nor outside its area.
+    """
     tags = element.get("tags", {})
     kind = tags.get("seamark:type", "") in collection.seamark_types
     structure = collection.structures and tags.get("man_made") == "lighthouse"
+    lit = collection.lit and bool(lights_of(tags))
+    tagged = any(has_tag(tags, t) for t in collection.tags)
+    left_out = tags.get("seamark:type", "") in collection.left_out_types
     gone = any(tags.get(k) == "yes" for k in ("disused", "abandoned", "ruins", "demolished")) or unlit(tags)
     placed = element.get("lat") is not None and element.get("lon") is not None
-    return (kind or structure) and not gone and placed and collection.contains(element["lat"], element["lon"])
+    return ((kind or structure or lit or tagged) and not left_out and not gone and placed and
+            collection.contains(element["lat"], element["lon"]))
 
 
 def local_aid(collection, element, lights, group):
@@ -421,11 +443,81 @@ def groups(elements, same_place):
     return list(together.values())
 
 
-def places_of(collection, elements, borrowed=None):
+# The cardinal marks' quarters, as the map tags them, and the letter a chart gives them
+CARDINAL_LETTERS = {"north": "N", "east": "E", "south": "S", "west": "W"}
+
+
+def cardinal_of(tags):
+    """A cardinal mark's letter, N E S W, and buoy or beacon; ("", "") for no cardinal mark."""
+    kind = tags.get("seamark:type", "")
+
+    if kind not in ("buoy_cardinal", "beacon_cardinal"):
+        return "", ""
+
+    letter = CARDINAL_LETTERS.get(tags.get(f"seamark:{kind}:category", ""), "")
+    return letter, "buoy" if kind == "buoy_cardinal" else "bcn"
+
+
+def mark_description(tags, description, lights=(), reference=""):
+    """
+    A cardinal mark's description: its quarter and kind before its light, N card buoy VQ.W, its Admiralty number after
+    where it fits, as a light's; else the light's description.
+    """
+    letter, kind = cardinal_of(tags)
+
+    if not kind:
+        return description
+
+    mark = f"{letter + ' ' if letter else ''}card {kind}"
+    light = describe(lights, "") if lights else ""
+    room = DESCRIPTION_LENGTH - len(mark) - 1
+    light = describe_within(lights, room) if light and len(light) > room else light
+    text = f"{mark}{' ' + light if light else ''}"
+    return text + f" {reference}" if reference and len(text) + 1 + len(reference) <= DESCRIPTION_LENGTH else text
+
+
+def beside_index(places):
+    """The places of the collection beside, by their elements and by their grid cell: to leave them to it."""
+    cells = {}
+
+    for place in places:
+        cells.setdefault(grid_cell(place["latitude"], place["longitude"]), []).append(place)
+
+    return {"osm": {p["osm"] for p in places}, "cells": cells}
+
+
+def grid_cell(latitude, longitude):
+    """A cell of a coarse grid, a hundredth of a degree: the near places found among the few in it and around it."""
+    return int((latitude + 90) * 100), int((longitude + 180) * 100)
+
+
+def near_places(index, latitude, longitude):
+    """The places of a grid index in the cell of a position and the eight around it."""
+    row, column = grid_cell(latitude, longitude)
+    return [p for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1)
+            for p in index["cells"].get((r, c), [])]
+
+
+def beside_place(beside, element, description):
+    """Whether an element is a place of the collection beside: the same element, or the same light within 150 m."""
+    if beside is None:
+        return False
+
+    if f"{element['type']}/{element['id']}" in beside["osm"]:
+        return True
+
+    here = (element["lat"], element["lon"])
+    return any(p["description"] == description and description and
+               metres_between(here, (p["latitude"], p["longitude"])) < 150
+               for p in near_places(beside, *here))
+
+
+def places_of(collection, elements, borrowed=None, beside=None):
     """
     The places of the collection, as dicts: each distinct light of a group; a seamark light without a character where
     the group has no other; for a group of buildings without a light, the light of the Wikidata item of one of them,
-    from borrowed (read_lights), where it has one, else nothing.
+    from borrowed (read_lights), where it has one, else nothing. A place of the collection beside (beside_index) is
+    left to it.
     """
     places = []
 
@@ -455,24 +547,33 @@ def places_of(collection, elements, borrowed=None):
             reference = reference_of(element["tags"]) or (from_wikidata[2] if from_wikidata else "") or lent
             description = describe(lights, reference)
 
-            if description in seen or local_aid(collection, element, lights, group):
+            # A local aid is the lights' to leave out, where a collection draws the line; a place of the collection
+            # beside, the lighthouses, is not this one's
+            aid = collection.landfall_range > 0 and local_aid(collection, element, lights, group)
+
+            if description in seen or aid or beside_place(beside, element, description):
                 continue
 
             name = ascii_name(element["tags"], collection) or (names[0] if names else "") or reference
+            shown_description = mark_description(element["tags"], description, lights, reference)
 
             # Nothing to know it by but that it is a light: no name, no number, no character. Often a building mapped
             # from above, in doubt; it could be found by nothing, nor told from another
-            if not (name or description):
+            if not (name or shown_description):
                 continue
 
             seen.add(description)
-            name = name or position_name(element["lat"], element["lon"])
+            named = bool(name)
+            letter, kind = cardinal_of(element["tags"])
+            word = f"Card {letter}".strip() if kind else collection.unnamed
+            name = name or position_name(element["lat"], element["lon"], word)
 
             # Found by its own names, and by the building's beside it: Cabo de Caballeria by cavalleria
             found_by = names_of(element["tags"], collection)
             found_by += [n for e in group if e not in shown for n in names_of(e["tags"], collection)
                          if n not in found_by]
-            places.append({"name": name, "names": found_by, "description": description, "reference": reference,
+            places.append({"name": name, "names": found_by, "description": shown_description, "reference": reference,
+                           "named": named or collection.index_unnamed,
                            "latitude": element["lat"], "longitude": element["lon"],
                            "osm": f"{element['type']}/{element['id']}",
                            "wikidata": element["tags"].get("wikidata", ""),
@@ -483,9 +584,82 @@ def places_of(collection, elements, borrowed=None):
     return places
 
 
-def position_name(latitude, longitude):
-    """The name of a light that has none but its light: Light 54N132W, by its whole degrees, found by Find there."""
-    return (f"Light {int(abs(latitude)):d}{'N' if latitude >= 0 else 'S'}"
+# ************** The harbours
+
+# The grid the entrance lights are found in: cells of so many degrees, the eight around a cell reaching more than the
+# entrance_within of the harbours at the latitudes harbours are
+ENTRANCE_CELL = 0.03
+
+
+def entrance_index(places):
+    """The lights a harbour's entrance light may be, by their cell: the lit, not the cardinal marks."""
+    cells = {}
+
+    for place in places:
+        if place["description"] and " card " not in f" {place['description']}":
+            key = (int((place["latitude"] + 90) / ENTRANCE_CELL), int((place["longitude"] + 180) / ENTRANCE_CELL))
+            cells.setdefault(key, []).append(place)
+
+    return cells
+
+
+def entrance_light(cells, latitude, longitude, within):
+    """The light nearest a position within so many metres, None if none."""
+    row, column = int((latitude + 90) / ENTRANCE_CELL), int((longitude + 180) / ENTRANCE_CELL)
+    near = [p for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1) for p in cells.get((r, c), [])]
+    distances = [(metres_between((latitude, longitude), (p["latitude"], p["longitude"])), n, p)
+                 for n, p in enumerate(near)]
+    nearest = min(distances, default=None)
+    return nearest[2] if nearest and nearest[0] <= within else None
+
+
+def harbour_text(collection, group):
+    """
+    A harbour's description: what it is, the first of the collection's kind_words its group's tags have, then its VHF
+    channel and its berths where the map knows them; at most the field's length.
+    """
+    word = next((w for tag, w in collection.kind_words for e in group if has_tag(e["tags"], tag)), "Harbour")
+    channel = next((e["tags"][k] for k in collection.radio_tags for e in group if e["tags"].get(k)), "")
+    berths = next((e["tags"]["capacity"] for e in group if re.match(r"^\d+$", e["tags"].get("capacity", ""))), "")
+    channel = re.sub(r"[^0-9A-Za-z/,;. -]", "", unidecode(channel)).strip()[:10]
+    text = word + (f" VHF {channel}" if channel else "") + (f" {berths} berths" if berths else "")
+    return word, text[:DESCRIPTION_LENGTH]
+
+
+def harbours_of(collection, elements, entrances=None):
+    """
+    The harbours of the collection, as dicts (decisions/collections.toml): the elements near one another one harbour,
+    given at its entrance light (entrance_index of the collections before it), the nearest to its middle within
+    entrance_within, else at its middle; described by harbour_text.
+    """
+    places = []
+
+    for group in groups([e for e in elements if taken(collection, e)], collection.same_place):
+        group.sort(key=lambda e: (not ascii_name(e["tags"], collection), e["type"] != "way", e["id"]))
+        names = [ascii_name(e["tags"], collection) for e in group if ascii_name(e["tags"], collection)]
+        word, description = harbour_text(collection, group)
+        latitude = sum(e["lat"] for e in group) / len(group)
+        longitude = sum(e["lon"] for e in group) / len(group)
+        # An anchorage has no entrance: given where it is
+        open_water = word in collection.open_kinds
+        light = None if open_water else entrance_light(entrances or {}, latitude, longitude, collection.entrance_within)
+        latitude, longitude = (light["latitude"], light["longitude"]) if light else (latitude, longitude)
+        unnamed = word if " " not in word else collection.unnamed
+        found_by = [n for e in group for n in names_of(e["tags"], collection)]
+        places.append({"name": names[0] if names else position_name(latitude, longitude, unnamed),
+                       "names": list(dict.fromkeys(found_by)), "description": description, "reference": "",
+                       "named": bool(names) or collection.index_unnamed,
+                       "latitude": round(latitude, 7), "longitude": round(longitude, 7),
+                       "osm": f"{group[0]['type']}/{group[0]['id']}", "wikidata": group[0]["tags"].get("wikidata", ""),
+                       "light_from": "entrance" if light else "middle"})
+
+    places.sort(key=lambda p: (p["longitude"], p["latitude"]))
+    return places
+
+
+def position_name(latitude, longitude, word="Light"):
+    """The name of a place that has none: Light 54N132W, what it is and its whole degrees."""
+    return (f"{word} {int(abs(latitude)):d}{'N' if latitude >= 0 else 'S'}"
             f"{int(abs(longitude)):d}{'E' if longitude >= 0 else 'W'}")
 
 
@@ -515,23 +689,26 @@ def unique_names(places, collection=None):
     taken_keys = {index_key(f"WP{n + 1}") for n in range(len(places))} | {index_key(r) for r in RESERVED_NAMES}
 
     for number, place in enumerate(places, start=1):
-        held = name_key(place["name"], collection)[:NAME_LENGTH]
-        shown = place["name"][:NAME_LENGTH].rstrip() if held else f"WP{number}"
+        # A place with no name of its own is found by its number alone where the collection says so
+        held = name_key(place["name"], collection)[:NAME_LENGTH] if place.get("named", True) else ""
+        shown = place["name"][:NAME_LENGTH].rstrip() if held or not place.get("named", True) else f"WP{number}"
         base = held or index_key(shown)
         name, key, suffix = shown, base, 2
 
-        while key in taken_keys and shown != f"WP{number}":
+        while held and key in taken_keys and shown != f"WP{number}":
             ending = f"-{suffix}"
             name = shown[:NAME_LENGTH - len(ending)] + ending
             key = base[:NAME_LENGTH - len(ending)] + ending
             suffix += 1
 
-        place["name"], place["key"] = name, key
-        taken_keys.add(key)
+        place["name"], place["key"] = name, key if held or place.get("named", True) else ""
+
+        if place["key"]:
+            taken_keys.add(key)
 
     # Then the other names each place is found by, where no place has the key already: the first keeps it
     for place in places:
-        place["keys"] = [place["key"]]
+        place["keys"] = [place["key"]] if place["key"] else []
 
         for other in place.get("names", []):
             key = name_key(other, collection)[:NAME_LENGTH]
@@ -548,12 +725,23 @@ def read_snapshot(path):
         return json.load(f)
 
 
-def waypoints(collection, snapshot_path, lights_path=None):
+def waypoints(collection, snapshot_path, lights_path=None, built=None):
     """
     The header and the records of the collection's waypoint file, and its places, for the checks; the lights the map
-    does not show from the Wikidata snapshot at lights_path, if any.
+    does not show from the Wikidata snapshot at lights_path, if any. built: the places of the collections made before
+    it, by name, for its beside and its entrance lights.
     """
-    places = unique_names(places_of(collection, read_snapshot(snapshot_path), read_lights(lights_path)), collection)
+    built = built or {}
+    elements = read_snapshot(snapshot_path)
+
+    if collection.entrance_lights:
+        entrances = entrance_index([p for name in collection.entrance_lights for p in built.get(name, [])])
+        found = harbours_of(collection, elements, entrances)
+    else:
+        beside = beside_index(built[collection.beside]) if collection.beside in built else None
+        found = places_of(collection, elements, read_lights(lights_path), beside)
+
+    places = unique_names(found, collection)
     header = LAYOUT.new_header(num_slots=len(places), num_deleted=0, next_number=len(places) + 1,
                                write_mark_device_high=0, write_mark_device_low=0, write_mark_boot=0)
     records = []

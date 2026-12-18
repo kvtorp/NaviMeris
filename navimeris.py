@@ -147,6 +147,9 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
     import verify
 
     layouts = verify.collection_layouts(definitions, data_set)
+    # Each collection's places, for those after it: the lights left to the lights, the harbours' entrance lights
+    built = {}
+    clear_snapshots(sources_folder)
 
     for collection in definitions.collections:
         if collection.name not in layouts:
@@ -154,11 +157,11 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
 
         # A fresh snapshot, or the latest in the cache; kept beside the set, which is checked against it. Then the
         # Wikidata items of its lighthouses, for the lights the map does not show
-        clear_snapshots(sources_folder)
         snapshot = keep_snapshot(snapshot_path(collection.source, definitions), sources_folder)
         lights = keep_snapshot(snapshot_path(collection.light_source, definitions, map_snapshot=snapshot),
                                sources_folder) if collection.light_source else None
-        made = collections_osm.waypoints(collection, snapshot, lights)
+        made = collections_osm.waypoints(collection, snapshot, lights, built)
+        built[collection.name] = made[2]
         write_licences(verify.licences_folder(os.path.dirname(sources_folder)), collection, made[1], made[2],
                        [snapshot, lights])
         files.append((layouts[collection.name], lambda m=made: m[:2]))

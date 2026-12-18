@@ -341,6 +341,8 @@ def check_collections(definitions, data_set, files, folder):
     from navification.location_hash import location_hash
 
     problems = []
+    # Each collection's places, for those after it, as the build makes them (navimeris.make)
+    built = {}
 
     for collection in definitions.collections:
         if data_set.name not in collection.sets:
@@ -362,7 +364,8 @@ def check_collections(definitions, data_set, files, folder):
             problems.append(f"{collection.file}: no Wikidata snapshot kept beside the set in {sources_folder(folder)}")
             continue
 
-        _, expected, places = collections_osm.waypoints(collection, snapshot, lights)
+        _, expected, places = collections_osm.waypoints(collection, snapshot, lights, built)
+        built[collection.name] = places
         names = [p["keys"] for p in places]
 
         if (header.num_slots, header.num_deleted, header.next_number) != (len(records), 0, len(records) + 1):
@@ -374,12 +377,14 @@ def check_collections(definitions, data_set, files, folder):
         for slot, record in enumerate(records):
             location = collections_osm.location_of(record.latitude, record.longitude)
             what = f"{collection.file} slot {slot} ({record.name})"
-            key = names[slot][0] if slot < len(names) else ""
+            key = names[slot][0] if slot < len(names) and names[slot] else ""
+            # A place without a name of its own is found by its number alone where the collection says so
+            unnamed = slot < len(places) and not places[slot].get("named", True)
 
             if (record.slot, record.number, record.deleted) != (slot, slot + 1, 0):
                 problems.append(f"{what}: slot {record.slot}, number {record.number}, deleted {record.deleted}")
 
-            if record.provenance != collections_osm.PROVENANCE_COLLECTION or not key or key in keys:
+            if record.provenance != collections_osm.PROVENANCE_COLLECTION or (not key and not unnamed) or                     (key and key in keys):
                 problems.append(f"{what}: provenance {record.provenance}, or no name, or one the index already has")
 
             if not collection.contains(record.latitude, record.longitude):
@@ -424,8 +429,11 @@ def check_collections(definitions, data_set, files, folder):
 
         described = sum(1 for r in records if r.description)
         borrowed = sum(1 for p in places if p["light_from"] == "wikidata")
-        print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description, "
-              f"{borrowed} of them Wikidata's, from {os.path.basename(snapshot)}"
+        at_light = sum(1 for p in places if p["light_from"] == "entrance")
+        unnamed = sum(1 for p in places if not p.get("named", True))
+        print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} described, "
+              f"{borrowed} lights from Wikidata, {at_light} at their entrance light, {unnamed} without a name, from "
+              f"{os.path.basename(snapshot)}"
               f"{' and ' + os.path.basename(lights) if lights else ''}; {collection.index} {len(vertices)} vertices, "
               f"{index_header.match_count} names; {collection.location_index} {len(near_vertices)} cells, "
               f"{collection.location_lists} {len(near_entries)} entries: {'as decided' if len(problems) == problems_before else 'WRONG'}")

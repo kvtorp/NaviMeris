@@ -21,7 +21,10 @@ import collection_index as ci  # noqa: E402
 import collections_osm as co  # noqa: E402
 from navification.load import load  # noqa: E402
 
-LIGHTS = next(c for c in load(os.path.join(HERE, "NaviFication")).collections if c.name == "lights")
+DEFINED = {c.name: c for c in load(os.path.join(HERE, "NaviFication")).collections}
+LIGHTS = DEFINED["lights"]
+AIDS = DEFINED["aids"]
+HARBOURS = DEFINED["harbours"]
 
 
 def element(number, latitude, longitude, **tags):
@@ -288,6 +291,94 @@ class Index(unittest.TestCase):
         self.assertEqual((tree.lookup("DENEB"), tree.lookup("Denebola"), tree.lookup("Dene")), (1, 2, None))
         self.assertEqual(tree.next[0][ci.edges_of("d")[0]], 1)
         self.assertEqual(ci.edges_of("a-Z/9."), [0, 36, 25, 37, 35, 38])
+
+
+class NavigationalLights(unittest.TestCase):
+    """The navigational lights (decisions/collections.toml, the user 2026-12-18): what the lights leave, and the cardinal
+    marks."""
+
+    def places(self, *elements, beside=()):
+        return co.places_of(AIDS, list(elements), None, co.beside_index(list(beside)) if beside else None)
+
+    def test_a_harbour_light_is_one(self):
+        # Su-ao's, left out of the lights: Fl R 8M
+        places = self.places(element(1, 24.6, 121.9, seamark__type="light_minor", seamark__name="Su-ao N",
+                                     seamark__light__character="Fl", seamark__light__colour="red",
+                                     seamark__light__range="8"))
+        self.assertEqual([(p["name"], p["description"]) for p in places], [("Su-ao N", "FlR.8M")])
+
+    def test_a_lighthouse_is_left_to_the_lights(self):
+        light = element(2, 39.96, 3.21, seamark__type="lighthouse", seamark__name="Formentor",
+                        seamark__light__character="Fl", seamark__light__group="4", seamark__light__colour="white",
+                        seamark__light__period="20", seamark__light__range="21")
+        kept = co.places_of(LIGHTS, [light])
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(self.places(light, beside=kept), [])
+
+    def test_buoys_but_the_cardinal_marks_left_out(self):
+        lateral = element(3, 50.0, 1.0, seamark__type="buoy_lateral", seamark__light__character="Fl",
+                          seamark__light__colour="green")
+        self.assertEqual(self.places(lateral), [])
+
+    def test_an_unlit_cardinal_mark_kept_by_its_quarter(self):
+        places = self.places(element(4, 50.0, 1.0, seamark__type="buoy_cardinal",
+                                     seamark__buoy_cardinal__category="north"))
+        self.assertEqual([(p["name"], p["description"], p["named"]) for p in places],
+                         [("Card N 50N1E", "N card buoy", False)])
+
+    def test_a_lit_cardinal_mark_with_its_number_where_it_fits(self):
+        # E0318.3, off Palma: E card bcn Q(3)W.10s16m5M, the number left off when it does not fit
+        tags = dict(seamark__type="beacon_cardinal", seamark__beacon_cardinal__category="east",
+                    seamark__light__character="Q", seamark__light__group="3", seamark__light__colour="white",
+                    seamark__light__period="10", seamark__light__height="16", seamark__light__range="5",
+                    seamark__light__reference="E 0318.3")
+        places = self.places(element(6, 39.5, 2.6, **tags))
+        self.assertEqual(places[0]["description"], "E card bcn Q(3)W.10s16m5M")
+
+    def test_a_light_without_a_name_found_by_its_number_alone(self):
+        places = co.unique_names(self.places(element(5, 36.1, -5.4, seamark__type="light_minor",
+                                                     seamark__light__character="Q", seamark__light__colour="red")),
+                                 AIDS)
+        self.assertEqual((places[0]["name"], places[0]["keys"]), ("Light 36N5W", []))
+
+
+class Harbours(unittest.TestCase):
+    """The harbours of refuge (decisions/collections.toml, the user 2026-12-18): at their entrance light."""
+
+    def test_a_marina_at_its_entrance_light(self):
+        marina = element(10, 39.5000, 2.6000, leisure="marina", name="Club Nautico Arenal", vhf="9", capacity="300")
+        light = {"name": "Arenal", "description": "Fl(2)R.6s", "latitude": 39.5050, "longitude": 2.6010}
+        cardinal = {"name": "Card S", "description": "S card buoy", "latitude": 39.5001, "longitude": 2.6001}
+        places = co.harbours_of(HARBOURS, [marina], co.entrance_index([light, cardinal]))
+        self.assertEqual([(p["name"], p["description"], p["latitude"], p["longitude"], p["light_from"])
+                          for p in places],
+                         [("Club Nautico Arenal", "Marina VHF 9 300 berths", 39.505, 2.601, "entrance")])
+
+    def test_far_from_any_light_at_its_middle(self):
+        harbour = element(11, 39.5, 2.6, seamark__type="harbour", seamark__harbour__category="fishing",
+                          name="Portitxol")
+        light = {"name": "Far", "description": "FlW", "latitude": 39.6, "longitude": 2.6}
+        places = co.harbours_of(HARBOURS, [harbour], co.entrance_index([light]))
+        self.assertEqual([(p["description"], p["latitude"], p["light_from"]) for p in places],
+                         [("Fishing hbr", 39.5, "middle")])
+
+    def test_a_marina_and_its_harbour_are_one(self):
+        places = co.harbours_of(HARBOURS, [element(12, 39.5, 2.6, leisure="marina", name="Port d'Andratx"),
+                                           element(13, 39.5005, 2.6005, seamark__type="harbour")])
+        self.assertEqual([(p["name"], p["description"]) for p in places], [("Port d'Andratx", "Marina")])
+
+    def test_an_anchorage_stays_where_it_is(self):
+        # Cala en Basset: an anchorage near a light has no entrance
+        light = {"name": "Dragonera", "description": "Fl(2)W.7.5s", "latitude": 39.5850, "longitude": 2.3200}
+        places = co.harbours_of(HARBOURS, [element(15, 39.5800, 2.3300, seamark__type="anchorage",
+                                                   name="Cala en Basset")], co.entrance_index([light]))
+        self.assertEqual([(p["latitude"], p["light_from"]) for p in places], [(39.58, "middle")])
+
+    def test_an_anchorage_without_a_name(self):
+        places = co.unique_names(co.harbours_of(HARBOURS, [element(14, 39.9, 3.1, seamark__type="anchorage")]),
+                                 HARBOURS)
+        self.assertEqual((places[0]["name"], places[0]["description"], places[0]["keys"]),
+                         ("Anchorage 39N3E", "Anchorage", []))
 
 
 if __name__ == "__main__":
