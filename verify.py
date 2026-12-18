@@ -293,8 +293,8 @@ def check_header_copies(layouts, files, folders):
 
 def collection_layouts(definitions, data_set=None):
     """
-    The layouts of each collection's two files, under its name and its index's (name_index): the background waypoints'
-    and the background index's, with the collection's file names. Of those the data set carries, or of all of them
+    The layouts of each collection's four files, under its name, its index's (name_index) and its location index's and
+    lists' (name_location_index, name_location_lists), with the collection's file names. Of those the data set carries, or of all of them
     without one.
     """
     from dataclasses import replace
@@ -307,6 +307,10 @@ def collection_layouts(definitions, data_set=None):
         if data_set is None or data_set.name in c.sets:
             layouts[c.name] = replace(LAYOUTS["background_waypoints"], name=c.name, file=c.file)
             layouts[c.name + "_index"] = replace(LAYOUTS["background_index"], name=c.name + "_index", file=c.index)
+            layouts[c.name + "_location_index"] = replace(LAYOUTS["background_location_index"],
+                                                          name=c.name + "_location_index", file=c.location_index)
+            layouts[c.name + "_location_lists"] = replace(LAYOUTS["background_location_lists"],
+                                                          name=c.name + "_location_lists", file=c.location_lists)
 
     return layouts
 
@@ -405,6 +409,10 @@ def check_collections(definitions, data_set, files, folder):
         if lost:
             problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
 
+        located = (files[collection.name + "_location_index"], files[collection.name + "_location_lists"])
+        problems += check_location_index(collection, records, located)
+        (_, near_vertices), (_, near_entries) = located
+
         csv_path = os.path.join(licences_folder(folder), f"{collection.name}.csv")
 
         if not os.path.exists(csv_path):
@@ -419,7 +427,48 @@ def check_collections(definitions, data_set, files, folder):
         print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} with a light's description, "
               f"{borrowed} of them Wikidata's, from {os.path.basename(snapshot)}"
               f"{' and ' + os.path.basename(lights) if lights else ''}; {collection.index} {len(vertices)} vertices, "
-              f"{index_header.match_count} names: {'as decided' if len(problems) == problems_before else 'WRONG'}")
+              f"{index_header.match_count} names; {collection.location_index} {len(near_vertices)} cells, "
+              f"{collection.location_lists} {len(near_entries)} entries: {'as decided' if len(problems) == problems_before else 'WRONG'}")
+
+    return problems
+
+
+def check_location_index(collection, records, located):
+    """
+    The location index and its lists as the waypoints give them, and as the device reads them: every run ended by its
+    flag where the vertex's length says, and every place found from its own hash. That a place near a cell is in its
+    list is the model's, tested in NaviFication (quadrant_cells)
+    """
+    import location_index
+    from navification.location_hash import location_hash
+
+    problems = []
+    (index_header, vertices), (lists_header, entries) = located
+
+    if located != location_index.index(records):
+        problems.append(f"{collection.location_index}: not the location index the waypoints give")
+
+    for vertex in vertices[1:]:
+        length = vertex.flags >> 1
+        run = []
+        entry = vertex.value
+
+        while entry < len(entries):
+            run.append(entries[entry].value)
+
+            if entries[entry].flags & location_index.LAST_OF_RUN:
+                break
+
+            entry += 1
+
+        if not vertex.flags & 1 or length != min(len(run), location_index.RUN_MOST) or                 not all(0 <= slot < len(records) for slot in run):
+            problems.append(f"{collection.location_index} vertex {vertex.vertex}: its run is not {length} places")
+            break
+
+    lost = [r.name for r in records if r.slot not in location_index.walk(vertices, entries, location_hash(*r.location))]
+
+    if lost:
+        problems.append(f"{collection.location_index}: {len(lost)} waypoints not found from their own hash, {lost[:3]}")
 
     return problems
 
