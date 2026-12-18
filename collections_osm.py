@@ -87,6 +87,17 @@ def lights_of(tags):
         if match and match.group(2) != "reference":
             lights.setdefault(int(match.group(1) or 0), {})[match.group(2)] = value
 
+    # A sector the map gives no character, of the same period and group as one it does: a sector of that light.
+    # Le Hourdel, Oc(3) WG 12s: the white sector, 12 M, is mapped without its Oc
+    characters = {(light.get("period", ""), light.get("group", "")): light["character"]
+                  for light in lights.values() if "character" in light}
+
+    for light in lights.values():
+        character = characters.get((light.get("period", ""), light.get("group", "")))
+
+        if "character" not in light and character and (light.get("colour") or light.get("range")):
+            light["character"] = character
+
     return [lights[k] for k in sorted(lights) if "character" in lights[k]]
 
 

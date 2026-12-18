@@ -230,6 +230,16 @@ class LocalAids(unittest.TestCase):
         self.assertTrue(self.kept(seamark__type="light_minor", seamark__light__character="Fl",
                                   seamark__light__colour="white", seamark__light__range="9"))
 
+    def test_a_sector_without_its_character_kept(self):
+        # Le Hourdel, Oc(3) WG 12s: the white sector, 12 M, mapped without its Oc; the green, 9 M, with it
+        tags = dict(seamark__type="landmark", seamark__light__1__colour="white", seamark__light__1__group="3",
+                    seamark__light__1__period="12", seamark__light__1__range="12",
+                    seamark__light__2__character="Oc", seamark__light__2__colour="green",
+                    seamark__light__2__group="3", seamark__light__2__period="12", seamark__light__2__range="9")
+        self.assertTrue(self.kept(**tags))
+        lights = co.lights_of(element(1, 50.0, -5.0, **tags)["tags"])
+        self.assertEqual([("Oc", "white"), ("Oc", "green")], [(l["character"], l["colour"]) for l in lights])
+
     def test_a_red_lighthouse_seen_from_open_water_kept(self):
         # La Jument, Fl(3) R 15s 10M
         self.assertTrue(self.kept(seamark__type="light_major", seamark__light__character="Fl",
