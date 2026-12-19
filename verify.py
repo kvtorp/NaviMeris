@@ -306,7 +306,11 @@ def collection_layouts(definitions, data_set=None):
     for c in definitions.collections:
         if data_set is None or data_set.name in c.sets:
             layouts[c.name] = replace(LAYOUTS["background_waypoints"], name=c.name, file=c.file)
-            layouts[c.name + "_index"] = replace(LAYOUTS["background_index"], name=c.name + "_index", file=c.index)
+            # A collection without a name index is seen near alone (decisions/collections.toml)
+            if c.index:
+                layouts[c.name + "_index"] = replace(LAYOUTS["background_index"], name=c.name + "_index",
+                                                     file=c.index)
+
             layouts[c.name + "_location_index"] = replace(LAYOUTS["background_location_index"],
                                                           name=c.name + "_location_index", file=c.location_index)
             layouts[c.name + "_location_lists"] = replace(LAYOUTS["background_location_lists"],
@@ -349,7 +353,7 @@ def check_collections(definitions, data_set, files, folder):
             continue
 
         header, records = files[collection.name]
-        index_header, vertices = files[collection.name + "_index"]
+        index_header, vertices = files[collection.name + "_index"] if collection.index else (None, [])
         snapshot = kept_snapshot(folder, definitions.sources[collection.source])
         problems_before = len(problems)
 
@@ -402,17 +406,8 @@ def check_collections(definitions, data_set, files, folder):
         if records != expected:
             problems.append(f"{collection.file}: not what the snapshot {os.path.basename(snapshot)} gives")
 
-        expected_header, expected_vertices = collection_index.index(records, names)
-        tree = collection_index.tree_of(records, names)
-
-        if (index_header, vertices) != (expected_header, expected_vertices):
-            problems.append(f"{collection.index}: not the index the waypoints give")
-
-        lost = [r.name for r, keys in zip(records, names) if any(tree.lookup(k) != r.slot for k in keys) or
-                tree.lookup(f"WP{r.number}") != r.slot]
-
-        if lost:
-            problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
+        if collection.index:
+            problems += check_name_index(collection, records, names, (index_header, vertices))
 
         located = (files[collection.name + "_location_index"], files[collection.name + "_location_lists"])
         problems += check_location_index(collection, records, located)
@@ -434,9 +429,29 @@ def check_collections(definitions, data_set, files, folder):
         print(f"Collected {collection.file:18} {len(records):6} waypoints, {described} described, "
               f"{borrowed} lights from Wikidata, {at_light} at their entrance light, {unnamed} without a name, from "
               f"{os.path.basename(snapshot)}"
-              f"{' and ' + os.path.basename(lights) if lights else ''}; {collection.index} {len(vertices)} vertices, "
-              f"{index_header.match_count} names; {collection.location_index} {len(near_vertices)} cells, "
+              f"{' and ' + os.path.basename(lights) if lights else ''}; "
+              f"{f'{collection.index} {len(vertices)} vertices, {index_header.match_count} names' if collection.index else 'no name index'}; "
+              f"{collection.location_index} {len(near_vertices)} cells, "
               f"{collection.location_lists} {len(near_entries)} entries: {'as decided' if len(problems) == problems_before else 'WRONG'}")
+
+    return problems
+
+
+def check_name_index(collection, records, names, indexed):
+    """The name index as the waypoints give it, every place found at its slot by each of its keys and its number."""
+    import collection_index
+
+    problems = []
+    tree = collection_index.tree_of(records, names)
+
+    if indexed != collection_index.index(records, names):
+        problems.append(f"{collection.index}: not the index the waypoints give")
+
+    lost = [r.name for r, keys in zip(records, names) if any(tree.lookup(k) != r.slot for k in keys) or
+            tree.lookup(f"WP{r.number}") != r.slot]
+
+    if lost:
+        problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
 
     return problems
 

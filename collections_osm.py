@@ -591,26 +591,50 @@ def places_of(collection, elements, borrowed=None, beside=None):
 ENTRANCE_CELL = 0.03
 
 
-def entrance_index(places):
-    """The lights a harbour's entrance light may be, by their cell: the lit, not the cardinal marks."""
+def entrance_index(ranked):
+    """
+    The lights a harbour's entrance light may be, by their cell: the lit, not the cardinal marks. ranked: the places
+    of each collection of entrance_lights, in their order of preference, a lighthouse before a navigational light; a
+    list of places alone is one collection. Each kept as (rank, place).
+    """
+    if ranked and isinstance(ranked[0], dict):
+        ranked = [ranked]
+
     cells = {}
 
-    for place in places:
-        if place["description"] and " card " not in f" {place['description']}":
-            key = (int((place["latitude"] + 90) / ENTRANCE_CELL), int((place["longitude"] + 180) / ENTRANCE_CELL))
-            cells.setdefault(key, []).append(place)
+    for rank, places in enumerate(ranked):
+        for place in places:
+            if place["description"] and " card " not in f" {place['description']}":
+                key = (int((place["latitude"] + 90) / ENTRANCE_CELL), int((place["longitude"] + 180) / ENTRANCE_CELL))
+                cells.setdefault(key, []).append((rank, place))
 
     return cells
 
 
-def entrance_light(cells, latitude, longitude, within):
-    """The light nearest a position within so many metres, None if none."""
+def entrance_named(place, words):
+    """Whether a light's name says it is a harbour's entrance's: a word of words in any of its names."""
+    names = [place.get("name", "")] + list(place.get("names", []))
+    return any(folded(w) in words for name in names for w in index_words(name, None))
+
+
+def entrance_light(cells, latitude, longitude, within, words=()):
+    """
+    A harbour's entrance light (the user, 2026-12-19) within so many metres of its middle, None if none: a light of
+    the first collection that has one there, a lighthouse before a navigational light; of them, one whose name says it
+    is an entrance's (words) before the others; then the nearest.
+    """
+    wanted = {folded(w) for w in words}
     row, column = int((latitude + 90) / ENTRANCE_CELL), int((longitude + 180) / ENTRANCE_CELL)
-    near = [p for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1) for p in cells.get((r, c), [])]
-    distances = [(metres_between((latitude, longitude), (p["latitude"], p["longitude"])), n, p)
-                 for n, p in enumerate(near)]
-    nearest = min(distances, default=None)
-    return nearest[2] if nearest and nearest[0] <= within else None
+    near = [e for r in (row - 1, row, row + 1) for c in (column - 1, column, column + 1) for e in cells.get((r, c), [])]
+    ranked = []
+
+    for n, (rank, place) in enumerate(near):
+        metres = metres_between((latitude, longitude), (place["latitude"], place["longitude"]))
+
+        if metres <= within:
+            ranked.append((rank, not entrance_named(place, wanted), metres, n, place))
+
+    return min(ranked)[4] if ranked else None
 
 
 def harbour_text(collection, group):
@@ -626,29 +650,111 @@ def harbour_text(collection, group):
     return word, text[:DESCRIPTION_LENGTH]
 
 
+def flat_key(text):
+    """A text as the index holds it, its words run together as written: Port Vell is portvell."""
+    return index_key(re.sub(r"[^A-Za-z0-9]", "", unidecode(text)))
+
+
+def town_words(name, collection):
+    """A name without the words for a harbour and the small words (place_words, filler_words): Marina Badalona is
+    Badalona, Club de Vela Port d'Andratx is Andratx."""
+    place = {folded(w) for w in collection.place_words}
+    filler = {folded(w) for w in collection.filler_words}
+    return " ".join(w for w in index_words(name, collection) if folded(w) not in place and folded(w) not in filler)
+
+
+def towns_of(group):
+    """The towns near a group's elements, as (name, kind, metres), each once, the nearest first."""
+    nearest = {}
+
+    for element in group:
+        for name, kind, metres in element.get("towns", []):
+            name = re.sub(r"\s+", " ", re.sub(r"[^ -~]", "", unidecode(name))).strip()
+
+            if name and (name not in nearest or metres < nearest[name][2]):
+                nearest[name] = (name, kind, metres)
+
+    return sorted(nearest.values(), key=lambda t: (t[2], t[0]))
+
+
+def harbour_name(collection, name, towns):
+    """
+    A harbour's name as the town it is of (the user, 2026-12-19): (shown, town), the town the name is, or "" where it
+    is none. The name without the words for a harbour, or the name itself, the same as a near town's without them:
+    the town, the nearest that is; Marina Badalona is Badalona, Club de Vela Port d'Andratx is Port d'Andratx, the
+    village nearer than Andratx. A name of nothing but such words, Marina, is the nearest town's. Else the name kept,
+    Port Vell, of no town.
+    """
+    own = flat_key(town_words(name, collection))
+
+    for town, _, _ in towns:
+        if own and own == flat_key(town_words(town, collection)) or flat_key(name) == flat_key(town):
+            return town, town
+
+    if not own and towns:
+        return towns[0][0], towns[0][0]
+
+    return name, ""
+
+
 def harbours_of(collection, elements, entrances=None):
     """
     The harbours of the collection, as dicts (decisions/collections.toml): the elements near one another one harbour,
-    given at its entrance light (entrance_index of the collections before it), the nearest to its middle within
-    entrance_within, else at its middle; described by harbour_text.
+    named as the town it is of (harbour_name); those of the same name within merge_within one; given at its entrance
+    light (entrance_light, of the collections before it), else at its middle; described by harbour_text. Found by the
+    town and its kind, badalonamarina, or by the name as written and the nearest town before it, portvell and
+    barcelonaportvel; and by the names on the map as written.
     """
-    places = []
+    harbours = []
 
     for group in groups([e for e in elements if taken(collection, e)], collection.same_place):
         group.sort(key=lambda e: (not ascii_name(e["tags"], collection), e["type"] != "way", e["id"]))
         names = [ascii_name(e["tags"], collection) for e in group if ascii_name(e["tags"], collection)]
+        towns = towns_of(group)
+        shown, town = harbour_name(collection, names[0], towns) if names else ("", "")
+        harbours.append({"group": group, "shown": shown, "town": town, "towns": towns, "names": names,
+                         "lat": sum(e["lat"] for e in group) / len(group),
+                         "lon": sum(e["lon"] for e in group) / len(group)})
+
+    # Those of the same name within merge_within: one harbour (the user, 2026-12-19: one Port d'Andratx)
+    merged = []
+    by_name = {}
+
+    for harbour in harbours:
+        by_name.setdefault(folded(harbour["shown"]) if harbour["shown"] else id(harbour), []).append(harbour)
+
+    for same in by_name.values():
+        merged += groups(same, collection.merge_within) if collection.merge_within else [[h] for h in same]
+
+    places = []
+
+    for together in merged:
+        group = [e for h in together for e in h["group"]]
+        first = together[0]
+        names = list(dict.fromkeys(n for h in together for n in h["names"]))
         word, description = harbour_text(collection, group)
-        latitude = sum(e["lat"] for e in group) / len(group)
-        longitude = sum(e["lon"] for e in group) / len(group)
-        # An anchorage has no entrance: given where it is
-        open_water = word in collection.open_kinds
-        light = None if open_water else entrance_light(entrances or {}, latitude, longitude, collection.entrance_within)
+        latitude = sum(h["lat"] for h in together) / len(together)
+        longitude = sum(h["lon"] for h in together) / len(together)
+        light = entrance_light(entrances or {}, latitude, longitude, collection.entrance_within,
+                               collection.entrance_words)
         latitude, longitude = (light["latitude"], light["longitude"]) if light else (latitude, longitude)
         unnamed = word if " " not in word else collection.unnamed
+        kind = word.split()[0]
+        nearest = first["towns"][0][0] if first["towns"] else ""
+
+        # Found by the town's own words and the kind, andratxmarina, then by the town as written
+        if first["town"]:
+            key_texts = [(town_words(first["town"], collection) or first["town"]) + kind, first["town"]] + names
+        elif first["shown"]:
+            key_texts = [first["shown"]] + ([nearest + first["shown"]] if nearest else []) + names
+        else:
+            key_texts = []
+
         found_by = [n for e in group for n in names_of(e["tags"], collection)]
-        places.append({"name": names[0] if names else position_name(latitude, longitude, unnamed),
+        places.append({"name": first["shown"] or position_name(latitude, longitude, unnamed),
                        "names": list(dict.fromkeys(found_by)), "description": description, "reference": "",
-                       "named": bool(names) or collection.index_unnamed,
+                       "named": bool(first["shown"]) or collection.index_unnamed,
+                       "key_texts": list(dict.fromkeys(key_texts)), "town": first["town"],
                        "latitude": round(latitude, 7), "longitude": round(longitude, 7),
                        "osm": f"{group[0]['type']}/{group[0]['id']}", "wikidata": group[0]["tags"].get("wikidata", ""),
                        "light_from": "entrance" if light else "middle"})
@@ -690,7 +796,10 @@ def unique_names(places, collection=None):
 
     for number, place in enumerate(places, start=1):
         # A place with no name of its own is found by its number alone where the collection says so
-        held = name_key(place["name"], collection)[:NAME_LENGTH] if place.get("named", True) else ""
+        # A harbour's keys are given as written (key_texts); the others' made of the name
+        texts = place.get("key_texts")
+        main = flat_key(texts[0]) if texts else name_key(place["name"], collection)
+        held = main[:NAME_LENGTH] if place.get("named", True) and (texts is None or texts) else ""
         shown = place["name"][:NAME_LENGTH].rstrip() if held or not place.get("named", True) else f"WP{number}"
         base = held or index_key(shown)
         name, key, suffix = shown, base, 2
@@ -710,8 +819,11 @@ def unique_names(places, collection=None):
     for place in places:
         place["keys"] = [place["key"]] if place["key"] else []
 
-        for other in place.get("names", []):
-            key = name_key(other, collection)[:NAME_LENGTH]
+        texts = place.get("key_texts")
+        others = [flat_key(t) for t in texts[1:]] if texts else [name_key(n, collection) for n in place.get("names", [])]
+
+        for other in others:
+            key = other[:NAME_LENGTH]
 
             if key and key not in taken_keys:
                 place["keys"].append(key)
@@ -735,7 +847,7 @@ def waypoints(collection, snapshot_path, lights_path=None, built=None):
     elements = read_snapshot(snapshot_path)
 
     if collection.entrance_lights:
-        entrances = entrance_index([p for name in collection.entrance_lights for p in built.get(name, [])])
+        entrances = entrance_index([built.get(name, []) for name in collection.entrance_lights])
         found = harbours_of(collection, elements, entrances)
     else:
         beside = beside_index(built[collection.beside]) if collection.beside in built else None

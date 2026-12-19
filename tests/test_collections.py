@@ -367,18 +367,55 @@ class Harbours(unittest.TestCase):
                                            element(13, 39.5005, 2.6005, seamark__type="harbour")])
         self.assertEqual([(p["name"], p["description"]) for p in places], [("Port d'Andratx", "Marina")])
 
-    def test_an_anchorage_stays_where_it_is(self):
-        # Cala en Basset: an anchorage near a light has no entrance
-        light = {"name": "Dragonera", "description": "Fl(2)W.7.5s", "latitude": 39.5850, "longitude": 2.3200}
-        places = co.harbours_of(HARBOURS, [element(15, 39.5800, 2.3300, seamark__type="anchorage",
-                                                   name="Cala en Basset")], co.entrance_index([light]))
-        self.assertEqual([(p["latitude"], p["light_from"]) for p in places], [(39.58, "middle")])
+    def test_no_anchorages(self):
+        # The user, 2026-12-19: not every anchorage
+        self.assertEqual(co.harbours_of(HARBOURS, [element(15, 39.58, 2.33, seamark__type="anchorage",
+                                                           name="Cala en Basset")]), [])
 
-    def test_an_anchorage_without_a_name(self):
-        places = co.unique_names(co.harbours_of(HARBOURS, [element(14, 39.9, 3.1, seamark__type="anchorage")]),
-                                 HARBOURS)
+    def test_a_marina_without_a_name(self):
+        places = co.unique_names(co.harbours_of(HARBOURS, [element(14, 39.9, 3.1, leisure="marina")]), HARBOURS)
         self.assertEqual((places[0]["name"], places[0]["description"], places[0]["keys"]),
-                         ("Anchorage 39N3E", "Anchorage", []))
+                         ("Marina 39N3E", "Marina", []))
+
+    def test_named_as_its_town(self):
+        marina = dict(element(16, 41.44, 2.25, leisure="marina", name="Marina Badalona"),
+                      towns=[["Badalona", "city", 1700], ["Montgat", "town", 4700]])
+        place = co.unique_names(co.harbours_of(HARBOURS, [marina]), HARBOURS)[0]
+        self.assertEqual((place["name"], place["keys"][0]), ("Badalona", "badalonamarina"))
+
+    def test_a_name_of_no_town_kept_and_found_by_the_town_too(self):
+        marina = dict(element(17, 41.37, 2.18, leisure="marina", name="Port Vell"), towns=[["Barcelona", "city", 900]])
+        place = co.unique_names(co.harbours_of(HARBOURS, [marina]), HARBOURS)[0]
+        self.assertEqual((place["name"], place["keys"][:2]), ("Port Vell", ["portvell", "barcelonaportvel"]))
+
+    def test_a_club_of_the_village_nearer(self):
+        # Port d'Andratx, the village, is nearer than Andratx, whose own word the club's name shares too
+        club = dict(element(18, 39.543, 2.385, leisure="marina", name="club de vela del Port d'Andratx"),
+                    towns=[["Port d'Andratx", "village", 500], ["Andratx", "village", 4300]])
+        place = co.unique_names(co.harbours_of(HARBOURS, [club]), HARBOURS)[0]
+        self.assertEqual((place["name"], place["keys"][0]), ("Port d'Andratx", "andratxmarina"))
+
+    def test_of_the_same_name_within_3_km_one(self):
+        towns = [["Port d'Andratx", "village", 500]]
+        marina = dict(element(19, 39.543, 2.385, leisure="marina", name="Club de Vela Port d'Andratx"), towns=towns)
+        harbour = dict(element(20, 39.550, 2.380, seamark__type="harbour", name="Port d'Andratx"), towns=towns)
+        places = co.harbours_of(HARBOURS, [marina, harbour])
+        self.assertEqual([(p["name"], p["description"]) for p in places], [("Port d'Andratx", "Marina")])
+
+    def test_a_lighthouse_before_a_nearer_light(self):
+        # The user, 2026-12-19: Port d'Andratx at its breakwater lighthouse, not its red and green entrance lights
+        lighthouse = {"name": "Andratx", "description": "Fl(3)G.9s", "latitude": 39.548, "longitude": 2.383}
+        red = {"name": "Light 39N2E", "description": "FlR.5s", "latitude": 39.5435, "longitude": 2.3852}
+        places = co.harbours_of(HARBOURS, [element(21, 39.543, 2.385, leisure="marina", name="Andratx Marina")],
+                                co.entrance_index([[lighthouse], [red]]))
+        self.assertEqual([(p["latitude"], p["light_from"]) for p in places], [(39.548, "entrance")])
+
+    def test_a_light_named_an_entrance_before_a_nearer_one(self):
+        bocana = {"name": "Bocana Puerto", "description": "FlG.5s", "latitude": 39.548, "longitude": 2.383}
+        other = {"name": "Muelle", "description": "FlR.5s", "latitude": 39.5435, "longitude": 2.3852}
+        places = co.harbours_of(HARBOURS, [element(22, 39.543, 2.385, leisure="marina", name="Andratx Marina")],
+                                co.entrance_index([[], [other, bocana]]))
+        self.assertEqual([p["latitude"] for p in places], [39.548])
 
 
 if __name__ == "__main__":

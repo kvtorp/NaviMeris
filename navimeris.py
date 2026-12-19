@@ -75,7 +75,7 @@ https://creativecommons.org/publicdomain/zero/1.0/.
 """
 
 # One collection's part of the README
-LICENCE_SECTION = """{file}, {index} and {csv}: {count} places, {title}{borrowed}, from:
+LICENCE_SECTION = """{file}{index}{csv}: {count} places, {title}{borrowed}, from:
 
     {snapshots}
 """
@@ -117,7 +117,8 @@ def write_licences(folder, collection, records, places, snapshots, sections):
         out.write(collections_osm.csv_text(records, places))
 
     borrowed = sum(1 for p in places if p["light_from"] == "wikidata")
-    sections.append(LICENCE_SECTION.format(file=collection.file, index=collection.index, csv=csv_name,
+    index = f", {collection.index} and " if collection.index else " and "
+    sections.append(LICENCE_SECTION.format(file=collection.file, index=index, csv=csv_name,
                                            count=len(records), title=collection.title,
                                            borrowed=f", the lights of {borrowed} of them Wikidata's" if borrowed else "",
                                            snapshots="\n    ".join(os.path.basename(s) for s in snapshots if s)))
@@ -175,7 +176,10 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
         write_licences(verify.licences_folder(os.path.dirname(sources_folder)), collection, made[1], made[2],
                        [snapshot, lights], sections)
         files.append((layouts[collection.name], lambda m=made: m[:2]))
-        files.append((layouts[collection.name + "_index"], lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
+        if collection.index:
+            files.append((layouts[collection.name + "_index"],
+                          lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
+
         located = location_index.index(made[1])
         files.append((layouts[collection.name + "_location_index"], lambda l=located: l[0]))
         files.append((layouts[collection.name + "_location_lists"], lambda l=located: l[1]))
