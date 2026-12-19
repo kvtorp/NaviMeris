@@ -735,15 +735,22 @@ def harbours_of(collection, elements, entrances=None):
         word, description = harbour_text(collection, group)
         latitude = sum(h["lat"] for h in together) / len(together)
         longitude = sum(h["lon"] for h in together) / len(together)
-        light = entrance_light(entrances or {}, latitude, longitude, collection.entrance_within,
-                               collection.entrance_words)
+        # An anchorage has no entrance: given where it is
+        open_water = word in collection.open_kinds
+        light = None if open_water else entrance_light(entrances or {}, latitude, longitude,
+                                                       collection.entrance_within, collection.entrance_words)
         latitude, longitude = (light["latitude"], light["longitude"]) if light else (latitude, longitude)
         unnamed = word if " " not in word else collection.unnamed
         kind = word.split()[0]
         nearest = first["towns"][0][0] if first["towns"] else ""
 
         # Found by the town's own words and the kind, andratxmarina, then by the town as written
-        if first["town"]:
+        # Seen near alone, found by no name: the anchorages (the user, 2026-12-19)
+        unindexed = word in collection.unindexed_kinds
+
+        if unindexed:
+            key_texts = []
+        elif first["town"]:
             key_texts = [(town_words(first["town"], collection) or first["town"]) + kind, first["town"]] + names
         elif first["shown"]:
             key_texts = [first["shown"]] + ([nearest + first["shown"]] if nearest else []) + names
@@ -753,7 +760,7 @@ def harbours_of(collection, elements, entrances=None):
         found_by = [n for e in group for n in names_of(e["tags"], collection)]
         places.append({"name": first["shown"] or position_name(latitude, longitude, unnamed),
                        "names": list(dict.fromkeys(found_by)), "description": description, "reference": "",
-                       "named": bool(first["shown"]) or collection.index_unnamed,
+                       "named": not unindexed and (bool(first["shown"]) or collection.index_unnamed),
                        "key_texts": list(dict.fromkeys(key_texts)), "town": first["town"],
                        "latitude": round(latitude, 7), "longitude": round(longitude, 7),
                        "osm": f"{group[0]['type']}/{group[0]['id']}", "wikidata": group[0]["tags"].get("wikidata", ""),
@@ -820,7 +827,8 @@ def unique_names(places, collection=None):
         place["keys"] = [place["key"]] if place["key"] else []
 
         texts = place.get("key_texts")
-        others = [flat_key(t) for t in texts[1:]] if texts else [name_key(n, collection) for n in place.get("names", [])]
+        others = [flat_key(t) for t in texts[1:]] if texts is not None else [name_key(n, collection)
+                                                                          for n in place.get("names", [])]
 
         for other in others:
             key = other[:NAME_LENGTH]

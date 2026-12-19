@@ -367,10 +367,14 @@ class Harbours(unittest.TestCase):
                                            element(13, 39.5005, 2.6005, seamark__type="harbour")])
         self.assertEqual([(p["name"], p["description"]) for p in places], [("Port d'Andratx", "Marina")])
 
-    def test_no_anchorages(self):
-        # The user, 2026-12-19: not every anchorage
-        self.assertEqual(co.harbours_of(HARBOURS, [element(15, 39.58, 2.33, seamark__type="anchorage",
-                                                           name="Cala en Basset")]), [])
+    def test_an_anchorage_where_it_is_and_found_by_no_name(self):
+        # The user, 2026-12-19: not every anchorage in the name index; seen in Nearby, near a light it has no entrance
+        light = {"name": "Dragonera", "description": "Fl(2)W.7.5s", "latitude": 39.5850, "longitude": 2.3200}
+        places = co.unique_names(co.harbours_of(HARBOURS, [element(15, 39.58, 2.33, seamark__type="anchorage",
+                                                                   name="Cala en Basset")],
+                                                co.entrance_index([light])), HARBOURS)
+        self.assertEqual([(p["name"], p["latitude"], p["light_from"], p["keys"]) for p in places],
+                         [("Cala en Basset", 39.58, "middle", [])])
 
     def test_a_marina_without_a_name(self):
         places = co.unique_names(co.harbours_of(HARBOURS, [element(14, 39.9, 3.1, leisure="marina")]), HARBOURS)
