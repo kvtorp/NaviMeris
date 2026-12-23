@@ -180,7 +180,7 @@ def make(definitions, data_set, folders, header_folders, kernel, moons_kernel, s
             files.append((layouts[collection.name + "_index"],
                           lambda m=made: collection_index.index(m[1], [p["keys"] for p in m[2]])))
 
-        located = location_index.index(made[1])
+        located = location_index.index(made[1], collection.listed_from)
         files.append((layouts[collection.name + "_location_index"], lambda l=located: l[0]))
         files.append((layouts[collection.name + "_location_lists"], lambda l=located: l[1]))
 

@@ -19,6 +19,8 @@ generate_formats.main()
 
 import collection_index as ci  # noqa: E402
 import collections_osm as co  # noqa: E402
+import location_index as li  # noqa: E402
+from navification.location_hash import location_hash  # noqa: E402
 from navification.load import load  # noqa: E402
 
 DEFINED = {c.name: c for c in load(os.path.join(HERE, "NaviFication")).collections}
@@ -291,6 +293,38 @@ class Index(unittest.TestCase):
         self.assertEqual((tree.lookup("DENEB"), tree.lookup("Denebola"), tree.lookup("Dene")), (1, 2, None))
         self.assertEqual(tree.next[0][ci.edges_of("d")[0]], 1)
         self.assertEqual(ci.edges_of("a-Z/9."), [0, 36, 25, 37, 35, 38])
+
+
+class LocationLists(unittest.TestCase):
+
+    def records(self, points):
+        return [co.LAYOUT.record(slot=n, number=n + 1, name=f"P{n}", description="",
+                                 location_hash=location_hash(*co.location_of(*p)), latitude=p[0], longitude=p[1],
+                                 location=co.location_of(*p), provenance=5, deleted=0, route_only=0,
+                                 creator_device_high=0, creator_device_low=0, creator_boot=0, creator_sequence=n + 1,
+                                 version=1, changed_device_high=0, changed_device_low=0, changed_boot=0)
+                for n, p in enumerate(points)]
+
+    def test_listed_from_a_length(self):
+        # Listed from length 3: the shorter cells are on the way, without a list, and the tree still reaches 3
+        records = self.records([(39.5, 2.4), (39.6, 2.5), (-33.9, 18.4)])
+        (index_header, vertices), (lists_header, entries) = li.index(records, 3)
+        depth = {0: 0}
+
+        for vertex in vertices[1:]:
+            depth[vertex.vertex] = depth[vertex.parent] + 1
+            self.assertEqual(vertex.flags & 1, 1 if depth[vertex.vertex] >= 3 else 0)
+
+        self.assertEqual(lists_header.run_count, sum(1 for v in vertices if v.flags & 1))
+        mallorca = location_hash(*co.location_of(39.55, 2.45))
+        self.assertEqual(li.walk(vertices, entries, mallorca, 2), [])
+        self.assertIn(0, li.walk(vertices, entries, mallorca, 3))
+        self.assertIn(1, li.walk(vertices, entries, mallorca))
+
+    def test_every_length_as_before(self):
+        records = self.records([(39.5, 2.4), (-33.9, 18.4)])
+        (_, vertices), _ = li.index(records)
+        self.assertTrue(all(v.flags & 1 for v in vertices[1:]))
 
 
 class NavigationalLights(unittest.TestCase):

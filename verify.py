@@ -468,10 +468,22 @@ def check_location_index(collection, records, located):
     problems = []
     (index_header, vertices), (lists_header, entries) = located
 
-    if located != location_index.index(records):
+    if located != location_index.index(records, collection.listed_from):
         problems.append(f"{collection.location_index}: not the location index the waypoints give")
 
+    depth = {0: 0}
+
     for vertex in vertices[1:]:
+        depth[vertex.vertex] = depth[vertex.parent] + 1
+
+        # Shorter than the collection is listed from: a cell on the way, without a list
+        if depth[vertex.vertex] < collection.listed_from:
+            if vertex.flags != 0:
+                problems.append(f"{collection.location_index} vertex {vertex.vertex}: a list shorter than "
+                                f"{collection.listed_from} characters")
+                break
+            continue
+
         length = vertex.flags >> 1
         run = []
         entry = vertex.value
@@ -492,6 +504,16 @@ def check_location_index(collection, records, located):
 
     if lost:
         problems.append(f"{collection.location_index}: {len(lost)} waypoints not found from their own hash, {lost[:3]}")
+
+    # From the sea's points farthest from its places, one still listed at the widest zoom it is listed at
+    from collections_osm import location_of
+
+    for latitude, longitude in collection.far_points:
+        listed = location_index.walk(vertices, entries, location_hash(*location_of(latitude, longitude)),
+                                     collection.listed_from)
+        if not listed:
+            problems.append(f"{collection.location_index}: from {latitude}, {longitude} nothing listed at "
+                            f"{collection.listed_from} characters")
 
     return problems
 
