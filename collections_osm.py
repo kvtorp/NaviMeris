@@ -22,8 +22,10 @@ collection says already, and the small words (filler_words) are taken out, and t
 (place_words) put after the rest: "Cabo de Formentor" is Formentor Cabo, "Far de Isla Tarifa" Tarifa Isla; a place left without a name is called by its Admiralty number, or by its
 position in whole degrees, Light 54N132W, so that Find reaches it there. A place with no name, no number and no
 character is left out: nothing tells what or which it is, and it is often a building mapped from above. Names
-are made unique as the device makes the navigator's, Vidio-2 after Vidio, against the names and the WP<number> keys
-both, so that the index finds each. The places are numbered in the order of their Admiralty numbers, which run along
+are made unique as the device makes the navigator's, Vidio-2 after Vidio, against the names and the Admiralty numbers
+both, so that the index finds each; a harbour at an entrance light, on the coast, keeps the name before one inland.
+A place is found by its names and its Admiralty number, never by its number, which changes when the set is made
+again (the user, 2026-12-24). The places are numbered in the order of their Admiralty numbers, which run along
 the coasts, and those without one after them, west to east. Each has its location hash (navification.location_hash).
 """
 
@@ -796,12 +798,20 @@ def unique_names(places, collection=None):
     Each place's name cut to the field, and its key in the index made from the whole name (name_key: "Cabo de
     Formentor" is shown "Cabo de Formento" and found by formentor), as the index holds a key, its first 16. Both made
     unique as the device makes a waypoint's name (WaypointLibrary::uniqueName), against the keys before it, the
-    WP<number> keys of all and the places' reserved names: -2, -3 ... added to the name and the key, each cut short
-    where it must. A name the index cannot hold becomes the number's.
-    """
-    taken_keys = {index_key(f"WP{n + 1}") for n in range(len(places))} | {index_key(r) for r in RESERVED_NAMES}
+    Admiralty numbers of all and the places' reserved names: -2, -3 ... added to the name and the key, each cut short
+    where it must. A name the index cannot hold becomes the number's, found by nothing but its Admiralty number.
 
-    for number, place in enumerate(places, start=1):
+    Not by the WP<number> (the user, 2026-12-24): a place's number is never used, and changes whenever the collection
+    is made again; the Admiralty number is how a known light is looked for. Where two places would have the same name,
+    the one preferred takes it plain, the other the suffix: a harbour at an entrance light, so on the coast, before one
+    without (the user, 2026-12-24: a coastal harbour before an inland one of the same name); else the first in order.
+    """
+    references = [index_key(place.get("reference", "")) for place in places]
+    taken_keys = {r for r in references if r} | {index_key(r) for r in RESERVED_NAMES}
+    numbered = list(enumerate(places, start=1))
+    numbered.sort(key=lambda n: (n[1].get("light_from") == "middle", n[0]))
+
+    for number, place in numbered:
         # A place with no name of its own is found by its number alone where the collection says so
         # A harbour's keys are given as written (key_texts); the others' made of the name
         texts = place.get("key_texts")
@@ -836,6 +846,14 @@ def unique_names(places, collection=None):
             if key and key not in taken_keys:
                 place["keys"].append(key)
                 taken_keys.add(key)
+
+    # Last, its Admiralty number, where no place before it has the same
+    numbers_given = set()
+
+    for place, reference in zip(places, references):
+        if reference and reference not in numbers_given:
+            place["keys"].append(reference)
+            numbers_given.add(reference)
 
     return places
 

@@ -19,7 +19,8 @@ run in slot order, the last record of each flagged. A vertex's value is its run'
 says it has one, bits 1 to 7 its length, run_most for that many or more.
 """
 
-from collection_index import EDGES, edges_of
+from collection_index import edges_of
+from generated.formats import BACKGROUND_LOCATION_INDEX_EDGES as EDGES
 from generated.formats import BACKGROUND_LOCATION_LISTS_RUN_MOST as RUN_MOST
 from generated.formats import BACKGROUND_LOCATION_LISTS_SPLIT_ABOVE as SPLIT_ABOVE
 from generated.formats import LAYOUTS

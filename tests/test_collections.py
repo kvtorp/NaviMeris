@@ -98,8 +98,22 @@ class Names(unittest.TestCase):
         places = [{"name": n} for n in ("Vidio", "VIDIO", "Vidio-2", "WP1", "Origin", "Sixteen letters!", "Sixteen letters?")]
         unique = co.unique_names(places, LIGHTS)
         self.assertEqual([p["name"] for p in unique],
-                         ["Vidio", "VIDIO-2", "Vidio-2", "WP1-2", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
+                         ["Vidio", "VIDIO-2", "Vidio-2", "WP1", "Origin-2", "Sixteen letters!", "Sixteen letter-2"])
         self.assertEqual(len({p["key"] for p in unique}), len(unique))
+
+    def test_found_by_the_admiralty_number_not_the_waypoint_number(self):
+        places = [{"name": "Formentor", "reference": "E0300"}, {"name": "Punta Nati", "reference": "E0332"},
+                  {"name": "E0300"}]
+        unique = co.unique_names(places, LIGHTS)
+        self.assertEqual([p["keys"] for p in unique[:2]], [["formentor", "e0300"], ["natipunta", "e0332"]])
+        # A name that is another light's Admiralty number gives way to it
+        self.assertEqual(unique[2]["name"], "E0300-2")
+
+    def test_a_harbour_at_an_entrance_light_takes_the_name_before_one_inland(self):
+        places = [{"name": "Lakeside Marina", "light_from": "middle"},
+                  {"name": "Lakeside Marina", "light_from": "entrance"}]
+        unique = co.unique_names(places, LIGHTS)
+        self.assertEqual([p["name"] for p in unique], ["Lakeside Marin-2", "Lakeside Marina"])
 
     def test_found_by_its_own_names_and_the_english_and_the_building(self):
         light = element(1, 40.089, 4.0922, seamark__type="light_major", seamark__name="Cabo de Caballeria",
@@ -108,7 +122,7 @@ class Names(unittest.TestCase):
                            name__en="Cavalleria Lighthouse")
         places = co.unique_names(co.places_of(LIGHTS, [light, building]), LIGHTS)
         self.assertEqual([(p["name"], p["keys"]) for p in places],
-                         [("Cabo de Caballer", ["caballeriacabo", "cavalleria"])])
+                         [("Cabo de Caballer", ["caballeriacabo", "cavalleria", "e0350"])])
 
     def test_a_light_without_a_name_is_named_by_its_position(self):
         light = element(1, -38.55, -73.9, seamark__type="light_major", seamark__light__character="Fl",
@@ -281,7 +295,7 @@ class Index(unittest.TestCase):
                                     creator_sequence=n + 1, version=1, changed_device_high=0, changed_device_low=0,
                                     changed_boot=0) for n, p in enumerate(places)]
         tree = ci.tree_of(records, [p["keys"] for p in places])
-        self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("formentor"), tree.lookup("wp2")), (0, 1, 1))
+        self.assertEqual((tree.lookup("formentorcabo"), tree.lookup("formentor"), tree.lookup("wp2")), (0, 1, None))
 
     def test_as_the_device_builds_it(self):
         tree = ci.Tree()
@@ -291,8 +305,23 @@ class Index(unittest.TestCase):
         tree.add("  ", 4)           # nothing the index holds: never added
         self.assertEqual((len(tree.parents), tree.matches), (9, 2))
         self.assertEqual((tree.lookup("DENEB"), tree.lookup("Denebola"), tree.lookup("Dene")), (1, 2, None))
-        self.assertEqual(tree.next[0][ci.edges_of("d")[0]], 1)
+        self.assertEqual(tree.children[0][ci.edges_of("d")[0]], 1)
         self.assertEqual(ci.edges_of("a-Z/9."), [0, 36, 25, 37, 35, 38])
+
+    def test_the_compact_layout_first_child_and_next_sibling(self):
+        tree = ci.Tree()
+        tree.add("Sirius", 1)
+        tree.add("Sabik", 2)
+        tree.add("Spica", 3)
+        first, following = tree.links()
+        s = tree.children[0][ci.edges_of("s")[0]]
+        a, i, p = (tree.children[s][ci.edges_of(c)[0]] for c in "aip")
+        # The root's one child; s's children in the order of their characters, a, i, p; the last with none after it
+        self.assertEqual((first[0], following[s]), (s, 0))
+        self.assertEqual((first[s], following[a], following[i], following[p]), (a, i, p, 0))
+        self.assertEqual((tree.edges[s], tree.edges[a]), (ci.edges_of("s")[0], ci.edges_of("a")[0]))
+        header, vertices = ci.index([], [])
+        self.assertEqual((len(vertices), vertices[0].first, vertices[0].next), (1, 0, 0))
 
 
 class LocationLists(unittest.TestCase):

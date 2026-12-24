@@ -438,7 +438,8 @@ def check_collections(definitions, data_set, files, folder):
 
 
 def check_name_index(collection, records, names, indexed):
-    """The name index as the waypoints give it, every place found at its slot by each of its keys and its number."""
+    """The name index as the waypoints give it, every place found at its slot by each of its keys, and none by its
+    number, which is not indexed (the user, 2026-12-24)"""
     import collection_index
 
     problems = []
@@ -447,11 +448,14 @@ def check_name_index(collection, records, names, indexed):
     if indexed != collection_index.index(records, names):
         problems.append(f"{collection.index}: not the index the waypoints give")
 
-    lost = [r.name for r, keys in zip(records, names) if any(tree.lookup(k) != r.slot for k in keys) or
-            tree.lookup(f"WP{r.number}") != r.slot]
+    lost = [r.name for r, keys in zip(records, names) if any(tree.lookup(k) != r.slot for k in keys)]
+    numbered = [r.name for r in records if tree.lookup(f"WP{r.number}") is not None]
 
     if lost:
         problems.append(f"{collection.index}: {len(lost)} waypoints not found at their slot, {lost[:3]}")
+
+    if numbered:
+        problems.append(f"{collection.index}: {len(numbered)} waypoints found by their number, {numbered[:3]}")
 
     return problems
 
