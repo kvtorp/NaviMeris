@@ -109,6 +109,14 @@ class Names(unittest.TestCase):
         # A name that is another light's Admiralty number gives way to it
         self.assertEqual(unique[2]["name"], "E0300-2")
 
+    def test_a_light_named_by_its_own_number_keeps_it_plain(self):
+        # Valencia's light has no name on the map but its number, E0200: it was shown E0200-2, giving way to itself
+        places = [{"name": "E0200", "reference": "E0200"}, {"name": "E0200", "reference": "E0200"},
+                  {"name": "Sagunto", "reference": "E0200"}]
+        unique = co.unique_names(places, LIGHTS)
+        self.assertEqual([p["name"] for p in unique], ["E0200", "E0200-2", "Sagunto"])
+        self.assertEqual([p["keys"] for p in unique], [["e0200"], ["e0200-2"], ["sagunto"]])
+
     def test_a_harbour_at_an_entrance_light_takes_the_name_before_one_inland(self):
         places = [{"name": "Lakeside Marina", "light_from": "middle"},
                   {"name": "Lakeside Marina", "light_from": "entrance"}]

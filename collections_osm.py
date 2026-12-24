@@ -807,11 +807,18 @@ def unique_names(places, collection=None):
     without (the user, 2026-12-24: a coastal harbour before an inland one of the same name); else the first in order.
     """
     references = [index_key(place.get("reference", "")) for place in places]
-    taken_keys = {r for r in references if r} | {index_key(r) for r in RESERVED_NAMES}
+    numbers = {r for r in references if r}
+    taken_keys = {index_key(r) for r in RESERVED_NAMES}
     numbered = list(enumerate(places, start=1))
     numbered.sort(key=lambda n: (n[1].get("light_from") == "middle", n[0]))
 
+    # A key is taken by a name before it, or by another place's Admiralty number; a place named by its own number,
+    # having no other name, takes its number plain (E0200, not E0200-2)
+    def taken(key, own):
+        return key in taken_keys or (key in numbers and key != own)
+
     for number, place in numbered:
+        own = references[number - 1]
         # A place with no name of its own is found by its number alone where the collection says so
         # A harbour's keys are given as written (key_texts); the others' made of the name
         texts = place.get("key_texts")
@@ -821,7 +828,7 @@ def unique_names(places, collection=None):
         base = held or index_key(shown)
         name, key, suffix = shown, base, 2
 
-        while held and key in taken_keys and shown != f"WP{number}":
+        while held and taken(key, own) and shown != f"WP{number}":
             ending = f"-{suffix}"
             name = shown[:NAME_LENGTH - len(ending)] + ending
             key = base[:NAME_LENGTH - len(ending)] + ending
@@ -843,7 +850,7 @@ def unique_names(places, collection=None):
         for other in others:
             key = other[:NAME_LENGTH]
 
-            if key and key not in taken_keys:
+            if key and not taken(key, "") and key not in place["keys"]:
                 place["keys"].append(key)
                 taken_keys.add(key)
 
@@ -851,8 +858,11 @@ def unique_names(places, collection=None):
     numbers_given = set()
 
     for place, reference in zip(places, references):
-        if reference and reference not in numbers_given:
-            place["keys"].append(reference)
+        # Not where another place is named by it already
+        held_here = reference in place["keys"]
+
+        if reference and reference not in numbers_given and (held_here or reference not in taken_keys):
+            place["keys"] += [] if held_here else [reference]
             numbers_given.add(reference)
 
     return places
