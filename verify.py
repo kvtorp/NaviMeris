@@ -527,6 +527,7 @@ def check(definitions, data_set, folder, kernel, moons_kernel):
     Checks the card files of the data set in folder: the first copy fully, the others against it. True if all is
     well; every problem is printed.
     """
+    import magnetic
     from cardfiles import copy_folders, header_folders
     from generated.formats import DATA_LAYOUTS, FormatError
 
@@ -549,6 +550,7 @@ def check(definitions, data_set, folder, kernel, moons_kernel):
         problems += check_accuracy(definitions, files, kernel)
         problems += check_joins(definitions.checks, files, definitions.bodies)
         problems += check_eclipses(definitions.eclipses, files, kernel, moons_kernel)
+        problems += magnetic.check(definitions.magnetic, definitions, *files["magnetic_model"])
 
     problems += check_collections(definitions, data_set, files, folder)
 

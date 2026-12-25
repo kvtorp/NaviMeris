@@ -32,6 +32,11 @@ Made into the card files, which carry what the device needs of it:
   Lunar Ephemerides DE440 and DE441", The Astronomical Journal 161:105.
 - **The Hipparcos Catalogue**, European Space Agency (1997), The Hipparcos and Tycho Catalogues, ESA SP-1200,
   through the CDS, Strasbourg (catalogue I/239).
+- **The World Magnetic Model 2025**, NOAA National Centers for Environmental Information and the British Geological
+  Survey: its coefficients and test values, for the magnetic model. In the public domain: "The WMM source code is in
+  the public domain and not licensed or under copyright" (ncei.noaa.gov/products/world-magnetic-model).
+  "The US/UK World Magnetic Model for 2025-2030: Technical Report", NOAA NCEI (2024),
+  doi:10.25923/prbc-s316. Material of the US Government (17 U.S.C. 403).
 
 - **OpenStreetMap**, © OpenStreetMap contributors, under the Open Database License (ODbL 1.0,
   https://opendatacommons.org/licenses/odbl/1-0/), through QLever (University of Freiburg): the lighthouses and lights of the

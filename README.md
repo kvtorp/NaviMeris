@@ -1,9 +1,9 @@
 # NaviMeris
 
 The data pipeline of [NaviPuter](https://github.com/kvtorp/NaviPuter), a celestial navigation computer. It makes the
-five card files the device reads: the solar system's catalogue and ephemeris (Chebyshev series fitted to JPL's DE440,
-one per body and day), the navigation stars' catalogue and yearly positions (from Hipparcos), and a calendar of the eclipses of Jupiter's moons
-(from JPL's JUP365), a clock in the sky.
+six card files the device reads: the solar system's catalogue and ephemeris (Chebyshev series fitted to JPL's DE440,
+one per body and day), the navigation stars' catalogue and yearly positions (from Hipparcos), a calendar of the eclipses of Jupiter's moons
+(from JPL's JUP365), a clock in the sky, and the magnetic model for the variation (NOAA's World Magnetic Model).
 
 NaviMeris decides nothing itself. The bodies, the stars, the kernel, the spans and the file layouts are all in
 [NaviFication](https://github.com/kvtorp/NaviFication), the definitions NaviPuter builds from too, included here as a
@@ -41,10 +41,11 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 
 | File | What |
 |---|---|
-| `navimeris.py` | makes one data set: the five files and the collections it carries, then the checks |
+| `navimeris.py` | makes one data set: the six files and the collections it carries, then the checks; with `--only`, one file of a set made again, as a newer magnetic model |
 | `planets.py` | the solar system catalogue, and the ephemeris fitted to the kernel |
 | `stars.py` | the star catalogue, and the star positions seen from the solar system barycentre |
 | `eclipses.py` | the calendar of the eclipses of Jupiter's moons |
+| `magnetic.py` | the magnetic model, checked against NOAA's test values |
 | `collections_osm.py` | a collection: a waypoint file made from a snapshot of OpenStreetMap, such as the lights of the world |
 | `collection_index.py` | a collection's name index, in the device's autocomplete index layout |
 | `cardfiles.py` | writes a card file: header, then records, each in its place |
@@ -56,7 +57,7 @@ Alpha Centauri A follows its orbit around the A-B barycentre, by the model in Na
 
 ## Collections
 
-Besides the five files, a data set may carry collections (NaviFication's `decisions/collections.toml`): background
+Besides the six files, a data set may carry collections (NaviFication's `decisions/collections.toml`): background
 information for the navigator, on the card only. A collection is two files: its places, in the layout of the device's
 waypoints, and the index of their names, in the layout of the device's autocomplete index, made here as it is large.
 The first is `lights.bin` with `lights.idx`, the lighthouses and major lights of the world that show a light, each
